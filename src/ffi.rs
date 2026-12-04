@@ -1,44 +1,109 @@
-//! C ABI for consuming applications that link zaf-mpp dynamically (the
-//! `cdylib` target exists for exactly this purpose, per LGPL section 6:
-//! a consumer that links dynamically is free to relink against a modified
-//! copy of this library). This is also the boundary Dart's `dart:ffi`
-//! calls through directly, so every entry point here is panic-safe: a
-//! panic anywhere inside zaf-mpp is caught before it would otherwise
-//! unwind across the `extern "C"` boundary, which is undefined behaviour
-//! and can crash or corrupt the embedding process (a Flutter app, in
-//! particular) rather than just fail the one call.
+//! C ABI for applications that load zaf-mpp as a separate, replaceable
+//! library: the `cdylib` build on desktop, and `zaf_mpp.wasm` (built by
+//! `scripts/build-wasm.sh`) in a browser or other WebAssembly host. A
+//! consumer that loads zaf-mpp this way lets its user swap in a modified
+//! copy of the library, which is what the LGPL asks of it.
 //!
-//! Two functions make up the whole ABI:
+//! The C declarations, with the ownership of every pointer, are in
+//! `include/zaf_mpp.h`; that header and this module describe the same
+//! contract and must change together.
 //!
-//! - [`zaf_mpp_parse`]: parse an MPP14 file from an in-memory buffer,
-//!   returning a JSON envelope, owned by the caller, of the shape
-//!   `{"ok": <project>}` or `{"error": {"kind": "...", "message": "..."}}`.
-//!   `kind` is one of `not_a_compound_file`, `unsupported_version`,
-//!   `password_protected`, `corrupt`, `io`, `panic`. In practice this
-//!   never returns null: every call, success or failure, produces a JSON
-//!   string to decode. (The only theoretical null path is `CString::new`
-//!   failing on an embedded NUL byte — unreachable today since every
-//!   string returned here is either `serde_json` output, which always
-//!   escapes control characters, or a literal we wrote ourselves; nothing
-//!   in the type system stops a future change to how that JSON is built
-//!   from reintroducing the possibility, so callers should still check
-//!   for null defensively.)
-//! - [`zaf_mpp_free_string`]: free a string this crate returned.
+//! # Exports
 //!
-//! ## Usage
+//! | Function | Purpose |
+//! |---|---|
+//! | [`zaf_mpp_abi_version`] | Version of this interface ([`ZAF_MPP_ABI_VERSION`]). Check it before any other call. |
+//! | [`zaf_mpp_version`] | Crate version, a static NUL-terminated string. Never freed. |
+//! | [`zaf_mpp_parse_project`] | Parse MPP14, P6 XER or P6 PMXML bytes into a JSON envelope. |
+//! | [`zaf_mpp_parse`] | As above, MPP14 only (kept for existing callers). |
+//! | [`zaf_mpp_free_string`] | Free a string returned by either parse function. |
+//! | [`zaf_mpp_alloc`] | Allocate an input buffer inside the library (for WebAssembly hosts). |
+//! | [`zaf_mpp_dealloc`] | Free a buffer from [`zaf_mpp_alloc`]. |
+//!
+//! # The JSON envelope (the stable contract)
+//!
+//! Each parse call returns a NUL-terminated UTF-8 JSON string, owned by the
+//! caller, of exactly one of these shapes:
+//!
+//! - `{"ok": <project>}`, where `<project>` is [`crate::model::Project`]
+//!   serialised with serde: every field of every model type, with the
+//!   field names used in `src/model.rs`, dates as `"YYYY-MM-DD"`, date
+//!   times as `"YYYY-MM-DDTHH:MM:SS"` and durations as
+//!   `{"value": <f64>, "units": "<TimeUnit>"}`. It is the complete parsed
+//!   model; nothing the Rust API returns is left out.
+//! - `{"error": {"kind": "<kind>", "message": "<text>"}}`, where `kind` is
+//!   one of `not_a_compound_file`, `unsupported_version`,
+//!   `password_protected`, `corrupt`, `io`, `invalid_argument` (the
+//!   pointer and length passed in cannot describe a buffer) or `panic` (a
+//!   bug inside zaf-mpp, caught on native targets). `message` is for
+//!   people, not for matching.
+//!
+//! ABI version 1 covers the export names and signatures above, the two
+//! envelope shapes, the error kinds and the meaning of every existing
+//! project field. Adding a project field or an error kind does not change
+//! it, so hosts must ignore unknown fields and treat an unknown kind as a
+//! failure. Removing or renaming anything, or changing a field's meaning
+//! or type, increments [`ZAF_MPP_ABI_VERSION`].
+//!
+//! Floating point fields are written by `serde_json`, which writes a
+//! non-finite value (infinity) as `null`. zaf-mpp maps NaN read from a
+//! file to 0.0, but a crafted file can still carry an infinite cost or
+//! rate; a host decoding into a non-optional number sees `null` there.
+//!
+//! # Safety model
+//!
+//! - **Panics.** On native targets every entry point runs the parser inside
+//!   `catch_unwind` and reports a panic as `{"error": {"kind": "panic"}}`,
+//!   so no unwind crosses the `extern "C"` boundary. (Since Rust 1.81 an
+//!   unwind that did escape an `extern "C"` function would abort the
+//!   process rather than be undefined behaviour; `catch_unwind` turns that
+//!   abort into an ordinary error.) A build with `panic = "abort"` aborts
+//!   instead. On `wasm32-unknown-unknown` panics cannot be caught at all:
+//!   a panic executes `unreachable` and the call traps. The host must
+//!   treat a trap as a failed parse and discard the module instance
+//!   (create a new one before the next call): its memory may hold a
+//!   half-finished allocation state, and every pointer into it is void.
+//! - **Inputs that are handled safely:** a null input pointer with length
+//!   0 (an empty file), a null input pointer with a non-zero length and a
+//!   length over `isize::MAX` (both an `invalid_argument` error; the
+//!   pointer is never read), any byte content including invalid UTF-8 (a
+//!   typed error or a project, never a crash), freeing null, freeing a
+//!   [`zaf_mpp_alloc`] buffer with the wrong length (detected, the buffer
+//!   is kept and nothing is freed), and requesting a zero or impossibly
+//!   large allocation (null returned).
+//! - **Undefined behaviour the library cannot detect**, so the host must
+//!   not do it: passing an input pointer that is not valid for reads of
+//!   `len` bytes; changing the input buffer from another thread during a
+//!   parse; freeing a pointer twice; passing a pointer this library did
+//!   not return (or one returned by a different loaded copy of it) to a
+//!   free function; passing a parse result to [`zaf_mpp_dealloc`] or an
+//!   [`zaf_mpp_alloc`] buffer to [`zaf_mpp_free_string`]; writing to a
+//!   returned string (in particular over its terminating NUL); writing to
+//!   or freeing the [`zaf_mpp_version`] string.
+//! - **Allocator.** Every pointer this library returns comes from the
+//!   library's own Rust global allocator and is freed by the matching
+//!   function here, never by the host's `free`. A WebAssembly host never
+//!   frees anything itself: it calls the exports.
+//! - **Threads.** No function keeps global state, so calls may run
+//!   concurrently on different buffers.
+//!
+//! # Usage
 //!
 //! ```c
-//! char *result = zaf_mpp_parse(buf, len);
-//! // result is always valid JSON; decode it and check for "ok" vs "error".
-//! puts(result);
-//! zaf_mpp_free_string(result);
+//! if (zaf_mpp_abi_version() != 1) { /* refuse this library */ }
+//! char *result = zaf_mpp_parse_project(buf, len);
+//! if (result != NULL) {
+//!     /* decode the JSON, check for "ok" vs "error" */
+//!     zaf_mpp_free_string(result);
+//! }
 //! ```
-//!
-//! Every non-null pointer returned by `zaf_mpp_parse` must eventually be
-//! passed to `zaf_mpp_free_string` exactly once. Passing any other
-//! pointer, or passing the same pointer twice, is undefined behaviour.
 
+#![deny(unsafe_op_in_unsafe_fn)]
+#![deny(clippy::undocumented_unsafe_blocks)]
+
+use std::alloc::{self, Layout};
 use std::ffi::CString;
+use std::mem;
 use std::os::raw::{c_char, c_uchar};
 use std::panic::{self, AssertUnwindSafe};
 use std::ptr;
@@ -46,7 +111,16 @@ use std::slice;
 
 use serde::Serialize;
 
+use crate::error::MppError;
 use crate::model::Project;
+
+/// The interface version [`zaf_mpp_abi_version`] reports. Incremented on
+/// any breaking change to the exported functions or the JSON envelope
+/// (see the module documentation for what counts as breaking).
+pub const ZAF_MPP_ABI_VERSION: u32 = 1;
+
+/// The crate version, NUL-terminated, for [`zaf_mpp_version`].
+static VERSION_CSTR: &str = concat!(env!("CARGO_PKG_VERSION"), "\0");
 
 /// Serialises as `{"ok": <project>}` or `{"error": {"kind": ..., "message":
 /// ...}}`: an externally-tagged enum with tuple variants serialises to
@@ -98,86 +172,217 @@ fn string_to_raw(s: String) -> *mut c_char {
     }
 }
 
-/// Parse an MPP14 file held in `bytes[0..len)` and return a JSON envelope
-/// describing the result, owned by the caller. See the module
-/// documentation for the envelope shape and the caveat on the null
-/// return path. Parse failures, and even an internal panic, are reported
-/// as a JSON error object rather than a null pointer or an aborted call.
+/// Shared body of the two parse exports: validate the pointer and length,
+/// run `parse` with panics caught, and return the envelope as an owned C
+/// string.
 ///
 /// # Safety
 ///
-/// `bytes` must be valid for reads of `len` bytes for the duration of this
-/// call, or null (treated as empty).
-#[no_mangle]
-pub unsafe extern "C" fn zaf_mpp_parse(bytes: *const c_uchar, len: usize) -> *mut c_char {
+/// If `bytes` is non-null and `len <= isize::MAX`, `bytes` must be valid
+/// for reads of `len` bytes for the duration of this call and not be
+/// written to meanwhile.
+unsafe fn parse_to_envelope(
+    bytes: *const c_uchar,
+    len: usize,
+    parse: fn(&[u8]) -> Result<Project, MppError>,
+) -> *mut c_char {
+    if bytes.is_null() && len != 0 {
+        return string_to_raw(error_json(
+            "invalid_argument",
+            format!("null buffer with length {len}"),
+        ));
+    }
+    if len > isize::MAX as usize {
+        return string_to_raw(error_json(
+            "invalid_argument",
+            format!("length {len} is larger than any buffer can be"),
+        ));
+    }
     let slice: &[u8] = if bytes.is_null() {
         &[]
     } else {
-        slice::from_raw_parts(bytes, len)
+        // SAFETY: `bytes` is non-null and `len <= isize::MAX` (checked
+        // above), and `u8` has alignment 1, so the remaining requirements
+        // of `from_raw_parts` (the pointer is valid for reads of `len`
+        // bytes, and the memory is not mutated while the slice lives) are
+        // exactly the caller's contract in this function's `# Safety`
+        // section. The slice does not outlive this call.
+        unsafe { slice::from_raw_parts(bytes, len) }
     };
 
-    let result = panic::catch_unwind(AssertUnwindSafe(|| crate::read_mpp_bytes(slice)));
+    // Serialisation runs inside the same `catch_unwind` as parsing, so a
+    // panic in either becomes an error envelope.
+    let result = panic::catch_unwind(AssertUnwindSafe(|| match parse(slice) {
+        Ok(project) => serde_json::to_string(&Envelope::Ok(Box::new(project)))
+            .unwrap_or_else(|e| error_json("corrupt", e.to_string())),
+        Err(e) => error_json(e.kind(), e.to_string()),
+    }));
 
     let json = match result {
-        Ok(Ok(project)) => match serde_json::to_string(&Envelope::Ok(Box::new(project))) {
-            Ok(json) => json,
-            Err(e) => error_json("corrupt", e.to_string()),
-        },
-        Ok(Err(e)) => error_json(e.kind(), e.to_string()),
-        Err(payload) => error_json("panic", panic_message(&*payload)),
+        Ok(json) => json,
+        Err(payload) => {
+            let message = panic_message(&*payload);
+            // A payload's own destructor could panic; dropping it inside a
+            // second `catch_unwind` keeps that unwind inside the library
+            // too. If that destructor's payload also panics on drop it is
+            // leaked rather than dropped.
+            if let Err(inner) = panic::catch_unwind(AssertUnwindSafe(move || drop(payload))) {
+                mem::forget(inner);
+            }
+            error_json("panic", message)
+        }
     };
 
     string_to_raw(json)
 }
 
+/// Parse an MPP14 file held in `bytes[0..len)` and return a JSON envelope
+/// describing the result, owned by the caller (free it with
+/// [`zaf_mpp_free_string`]). See the module documentation for the envelope
+/// and for which bad inputs are reported as errors. Returns null only if
+/// the envelope could not be turned into a C string, which cannot happen
+/// with the JSON this crate writes; callers should still check.
+///
+/// # Safety
+///
+/// `bytes` must be null (with `len` 0 meaning an empty buffer), or valid
+/// for reads of `len` bytes for the duration of this call and not written
+/// to meanwhile.
+#[no_mangle]
+pub unsafe extern "C" fn zaf_mpp_parse(bytes: *const c_uchar, len: usize) -> *mut c_char {
+    // SAFETY: the caller's contract is the one `parse_to_envelope` needs.
+    unsafe { parse_to_envelope(bytes, len, crate::read_mpp_bytes) }
+}
+
 /// Parse a schedule file of any supported format (MPP14, Primavera P6 XER
-/// or PMXML, detected from the buffer's content — see
+/// or PMXML, detected from the buffer's content; see
 /// [`crate::read_project_bytes`]) and return the same JSON envelope as
 /// [`zaf_mpp_parse`]. That function remains MPP-only for ABI stability;
 /// this one is the format-agnostic entry point.
 ///
 /// # Safety
 ///
-/// `bytes` must be valid for reads of `len` bytes for the duration of this
-/// call, or null (treated as empty).
+/// As for [`zaf_mpp_parse`].
 #[no_mangle]
 pub unsafe extern "C" fn zaf_mpp_parse_project(bytes: *const c_uchar, len: usize) -> *mut c_char {
-    let slice: &[u8] = if bytes.is_null() {
-        &[]
-    } else {
-        slice::from_raw_parts(bytes, len)
-    };
-
-    let result = panic::catch_unwind(AssertUnwindSafe(|| crate::read_project_bytes(slice)));
-
-    let json = match result {
-        Ok(Ok(project)) => match serde_json::to_string(&Envelope::Ok(Box::new(project))) {
-            Ok(json) => json,
-            Err(e) => error_json("corrupt", e.to_string()),
-        },
-        Ok(Err(e)) => error_json(e.kind(), e.to_string()),
-        Err(payload) => error_json("panic", panic_message(&*payload)),
-    };
-
-    string_to_raw(json)
+    // SAFETY: the caller's contract is the one `parse_to_envelope` needs.
+    unsafe { parse_to_envelope(bytes, len, crate::read_project_bytes) }
 }
 
 /// Free a string previously returned by [`zaf_mpp_parse`] or
-/// [`zaf_mpp_parse_project`].
+/// [`zaf_mpp_parse_project`]. Null is a no-op.
 ///
 /// # Safety
 ///
-/// `s` must be a pointer this crate returned, not yet freed, or null (a
-/// no-op).
+/// `s` must be null, or a pointer returned by one of this library's parse
+/// functions that has not been freed yet and whose bytes (including the
+/// terminating NUL) have not been modified.
 #[no_mangle]
 pub unsafe extern "C" fn zaf_mpp_free_string(s: *mut c_char) {
     if s.is_null() {
         return;
     }
-    drop(CString::from_raw(s));
+    // SAFETY: by the caller's contract `s` came from `CString::into_raw` in
+    // `string_to_raw`, is unfreed, and still ends at its original NUL, so
+    // `from_raw` rebuilds the same allocation (same length, same global
+    // allocator) and frees it exactly once.
+    drop(unsafe { CString::from_raw(s) });
+}
+
+/// The interface version, [`ZAF_MPP_ABI_VERSION`]. A host checks this
+/// before any other call and refuses a library reporting a version it was
+/// not built for.
+#[no_mangle]
+pub extern "C" fn zaf_mpp_abi_version() -> u32 {
+    ZAF_MPP_ABI_VERSION
+}
+
+/// The crate version (for example `"0.4.0"`) as a static, NUL-terminated
+/// ASCII string. Valid for as long as the library stays loaded; the
+/// caller must not write to it or free it.
+#[no_mangle]
+pub extern "C" fn zaf_mpp_version() -> *const c_char {
+    VERSION_CSTR.as_ptr().cast()
+}
+
+/// Bytes kept in front of every [`zaf_mpp_alloc`] buffer to record its
+/// length, so [`zaf_mpp_dealloc`] can detect a wrong length instead of
+/// freeing with the wrong layout. A whole `usize`, which also keeps the
+/// returned pointer `usize`-aligned.
+const ALLOC_HEADER: usize = mem::size_of::<usize>();
+
+/// The layout of a [`zaf_mpp_alloc`] block holding `len` usable bytes, or
+/// `None` if no such block can exist.
+fn alloc_layout(len: usize) -> Option<Layout> {
+    let size = len.checked_add(ALLOC_HEADER)?;
+    Layout::from_size_align(size, mem::align_of::<usize>()).ok()
+}
+
+/// Allocate `len` bytes inside the library, for a host that has to write
+/// input into the library's memory before parsing (a WebAssembly host
+/// cannot pass a pointer to its own memory). Returns null when `len` is 0,
+/// when `len` is too large for any allocation, or when memory is
+/// exhausted; never aborts. The contents are uninitialised. Free it with
+/// [`zaf_mpp_dealloc`] and the same `len`.
+#[no_mangle]
+pub extern "C" fn zaf_mpp_alloc(len: usize) -> *mut u8 {
+    if len == 0 {
+        return ptr::null_mut();
+    }
+    let Some(layout) = alloc_layout(len) else {
+        return ptr::null_mut();
+    };
+    // SAFETY: `layout` has a non-zero size (at least `ALLOC_HEADER`), as
+    // `alloc` requires.
+    let base = unsafe { alloc::alloc(layout) };
+    if base.is_null() {
+        return ptr::null_mut();
+    }
+    // SAFETY: `base` is a fresh allocation of `ALLOC_HEADER + len` bytes
+    // aligned for `usize`, so writing one `usize` at its start is in bounds
+    // and aligned, and `base + ALLOC_HEADER` is within (or one past the
+    // end of) the same allocation.
+    unsafe {
+        base.cast::<usize>().write(len);
+        base.add(ALLOC_HEADER)
+    }
+}
+
+/// Free a buffer returned by [`zaf_mpp_alloc`]. `len` must be the length
+/// it was allocated with; a different `len` is detected and the call does
+/// nothing (the buffer is leaked rather than freed with the wrong size).
+/// Null, or `len` 0, is a no-op.
+///
+/// # Safety
+///
+/// `ptr` must be null or a pointer returned by [`zaf_mpp_alloc`] in this
+/// copy of the library that has not been freed yet.
+#[no_mangle]
+pub unsafe extern "C" fn zaf_mpp_dealloc(ptr: *mut u8, len: usize) {
+    if ptr.is_null() || len == 0 {
+        return;
+    }
+    // SAFETY: by the caller's contract `ptr` is an unfreed `zaf_mpp_alloc`
+    // result, so `ptr - ALLOC_HEADER` is the start of that allocation,
+    // aligned for `usize`, and holds the length written at allocation.
+    let (base, stored_len) = unsafe {
+        let base = ptr.sub(ALLOC_HEADER);
+        (base, base.cast::<usize>().read())
+    };
+    if stored_len != len {
+        return;
+    }
+    let Some(layout) = alloc_layout(stored_len) else {
+        return;
+    };
+    // SAFETY: `base` was returned by `alloc::alloc` with exactly this
+    // layout (rebuilt from the stored length, which `zaf_mpp_alloc` only
+    // writes after `alloc_layout` succeeded for it) and is freed once.
+    unsafe { alloc::dealloc(base, layout) };
 }
 
 #[cfg(test)]
+#[allow(clippy::undocumented_unsafe_blocks)] // test calls pass buffers they own
 mod tests {
     use super::*;
     use std::path::Path;

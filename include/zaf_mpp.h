@@ -1,0 +1,99 @@
+/*
+ * Part of zaf-mpp. Licensed under the GNU Lesser General Public License,
+ * version 2.1 or later.
+ *
+ * C interface of zaf-mpp, ABI version 1. The same functions are exported by
+ * the native library (libzaf_mpp.dylib, libzaf_mpp.so, zaf_mpp.dll) and by
+ * zaf_mpp.wasm, where every pointer is a 32-bit offset into the module's
+ * exported `memory` and size_t is 32 bits. src/ffi.rs is the implementation
+ * and documents the same contract; the two change together.
+ *
+ * Ownership, in one place:
+ *
+ *   returned by                   freed by               notes
+ *   zaf_mpp_parse_project         zaf_mpp_free_string    exactly once
+ *   zaf_mpp_parse                 zaf_mpp_free_string    exactly once
+ *   zaf_mpp_alloc                 zaf_mpp_dealloc        with the same len
+ *   zaf_mpp_version               never                  static, read-only
+ *   input buffer of a parse call  the caller             borrowed for the call only
+ *
+ * Every pointer the library returns comes from its own allocator. Never pass
+ * one to the host's free(), never pass a host pointer to a library free
+ * function, and never mix the two free functions.
+ *
+ * Results. Each parse call returns a NUL-terminated UTF-8 JSON string:
+ *   {"ok": <project>}
+ *   {"error": {"kind": "<kind>", "message": "<text>"}}
+ * <project> is zaf-mpp's Project model (src/model.rs) in full. <kind> is one
+ * of not_a_compound_file, unsupported_version, password_protected, corrupt,
+ * io, invalid_argument, panic. New project fields and new error kinds may be
+ * added without changing the ABI version: ignore unknown fields and treat an
+ * unknown kind as a failure. Anything else that changes increments the ABI
+ * version.
+ *
+ * Handled safely: input NULL with len 0 (an empty file); input NULL with
+ * len > 0, or len > PTRDIFF_MAX (invalid_argument, the pointer is not read);
+ * any bytes, including invalid UTF-8; free of NULL; zaf_mpp_dealloc with a
+ * wrong len (ignored, nothing freed); zaf_mpp_alloc(0) or an impossible size
+ * (returns NULL).
+ *
+ * Undefined behaviour (the library cannot detect it): an input pointer not
+ * readable for len bytes; changing the input during a call; double free;
+ * freeing a pointer the library did not return, or one from another loaded
+ * copy of the library; writing to a returned string or to the version string.
+ *
+ * Panics. Native builds catch a panic and return {"error": {"kind": "panic"}}.
+ * In zaf_mpp.wasm a panic traps the call: treat the trap as a failed parse,
+ * drop the instance and instantiate the module again before the next call.
+ *
+ * Calls keep no global state and may run concurrently on different buffers.
+ */
+
+#ifndef ZAF_MPP_H
+#define ZAF_MPP_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define ZAF_MPP_ABI_VERSION 1u
+
+/* The library's interface version. Check it before any other call and refuse
+ * a library that does not report the version you were built for. */
+uint32_t zaf_mpp_abi_version(void);
+
+/* The library's crate version, for example "0.4.0". Static: do not free or
+ * modify it. */
+const char *zaf_mpp_version(void);
+
+/* Parse an MPP14, Primavera P6 XER or P6 PMXML file held in bytes[0..len),
+ * detecting the format from the content. Returns a JSON envelope the caller
+ * owns and frees with zaf_mpp_free_string. Returns NULL only if the envelope
+ * could not be made into a C string, which the current JSON writer cannot
+ * cause; check for it anyway. */
+char *zaf_mpp_parse_project(const uint8_t *bytes, size_t len);
+
+/* As zaf_mpp_parse_project, but MPP14 only. */
+char *zaf_mpp_parse(const uint8_t *bytes, size_t len);
+
+/* Free a string returned by zaf_mpp_parse_project or zaf_mpp_parse. NULL is
+ * a no-op. */
+void zaf_mpp_free_string(char *s);
+
+/* Allocate len bytes inside the library (for a host that cannot pass a
+ * pointer to its own memory, such as a WebAssembly host). Uninitialised.
+ * Returns NULL for len 0, an impossible len, or out of memory. */
+uint8_t *zaf_mpp_alloc(size_t len);
+
+/* Free a buffer from zaf_mpp_alloc. len must be the allocated length; a
+ * different len is ignored and nothing is freed. NULL or len 0 is a no-op. */
+void zaf_mpp_dealloc(uint8_t *ptr, size_t len);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* ZAF_MPP_H */

@@ -289,7 +289,7 @@ fn parse_calendar_day_hours(data: &[u8]) -> Vec<Option<DayHours>> {
                 }
                 let start = get_time_seconds(data, start_offset);
                 let duration_ms = get_duration_millis(data, duration_offset);
-                let end = start + (duration_ms / 1000) as u32;
+                let end = range_end_seconds(start, duration_ms);
                 ranges.push(TimeRange {
                     start_seconds: start,
                     end_seconds: end,
@@ -338,32 +338,197 @@ fn parse_calendar_exceptions(data: &[u8]) -> Vec<CalendarException> {
             let duration_ms = get_duration_millis(data, duration_offset);
             ranges.push(TimeRange {
                 start_seconds: start,
-                end_seconds: start + (duration_ms / 1000) as u32,
+                end_seconds: range_end_seconds(start, duration_ms),
             });
         }
 
-        let mut name_len = get_int(data, offset + 88) as usize;
-        if !name_len.is_multiple_of(4) {
-            name_len = (name_len / 4 + 1) * 4;
-        }
-        let name = if name_len != 0 && offset + 92 <= data.len() {
-            Some(get_unicode_string(data, offset + 92))
-        } else {
-            None
-        };
-
-        exceptions.push(CalendarException {
+        let mut exception = CalendarException {
             from_date,
             to_date,
             working: !ranges.is_empty(),
             ranges,
-            name,
-        });
+            name: None,
+        };
 
-        offset += 92 + name_len;
+        // As in MPXJ commit b7ae1a2de: a negative name length makes no
+        // sense, so keep this exception without a name and stop reading.
+        // The rounding to a 4 byte boundary and the move to the next
+        // exception use checked arithmetic so that no length can overflow;
+        // a length that runs past the data ends the loop as before.
+        let Ok(raw_name_len) = usize::try_from(get_int(data, offset + 88)) else {
+            exceptions.push(exception);
+            break;
+        };
+        let name_len = raw_name_len.checked_next_multiple_of(4);
+        if raw_name_len != 0 {
+            exception.name = Some(get_unicode_string(data, offset + 92));
+        }
+        exceptions.push(exception);
+
+        match name_len.and_then(|len| offset.checked_add(92)?.checked_add(len)) {
+            Some(next) => offset = next,
+            None => break,
+        }
     }
 
     exceptions
+}
+
+/// End of a working time range: `start` plus a duration in milliseconds.
+/// A negative duration (only found in malformed files) is treated as zero.
+fn range_end_seconds(start: u32, duration_ms: i64) -> u32 {
+    let seconds = u32::try_from(duration_ms.max(0) / 1000).unwrap_or(u32::MAX);
+    start.saturating_add(seconds)
+}
+
+#[cfg(test)]
+mod calendar_exception_tests {
+    use super::*;
+
+    const EXCEPTION_SIZE: usize = 92;
+
+    /// One 92 byte exception record: from and to dates, one working period
+    /// of `duration` tenths of a minute from 08:00, and `name_len` at
+    /// offset 88, followed by `name` as nul-terminated UTF-16LE padded to
+    /// `padded` bytes.
+    fn exception(day: u16, duration: i16, name_len: i32, name: &str, padded: usize) -> Vec<u8> {
+        let mut record = vec![0u8; EXCEPTION_SIZE];
+        record[0..2].copy_from_slice(&day.to_le_bytes());
+        record[2..4].copy_from_slice(&day.to_le_bytes());
+        record[14..16].copy_from_slice(&1i16.to_le_bytes());
+        record[20..22].copy_from_slice(&4800i16.to_le_bytes());
+        record[32..34].copy_from_slice(&duration.to_le_bytes());
+        record[88..92].copy_from_slice(&name_len.to_le_bytes());
+        let mut text = Vec::new();
+        for unit in name.encode_utf16() {
+            text.extend_from_slice(&unit.to_le_bytes());
+        }
+        text.resize(padded, 0);
+        record.extend_from_slice(&text);
+        record
+    }
+
+    /// Calendar data: 420 bytes of day hours, the exception count, then the
+    /// given exception records.
+    fn calendar(records: &[Vec<u8>]) -> Vec<u8> {
+        let mut data = vec![0u8; 420];
+        data.extend_from_slice(&(records.len() as i32).to_le_bytes());
+        for record in records {
+            data.extend_from_slice(record);
+        }
+        data
+    }
+
+    fn names(exceptions: &[CalendarException]) -> Vec<Option<&str>> {
+        exceptions.iter().map(|e| e.name.as_deref()).collect()
+    }
+
+    #[test]
+    fn calendar_exception_valid_names_are_read() {
+        let data = calendar(&[
+            exception(100, 600, 8, "Hol", 8),
+            exception(101, 600, 0, "", 0),
+            exception(102, 600, 4, "X", 4),
+        ]);
+        let exceptions = parse_calendar_exceptions(&data);
+        assert_eq!(names(&exceptions), [Some("Hol"), None, Some("X")]);
+        assert_eq!(exceptions[2].from_date, get_date(&data, 424 + 92 + 8 + 92));
+    }
+
+    #[test]
+    fn calendar_exception_negative_name_length_stops_reading() {
+        let data = calendar(&[
+            exception(100, 600, -4, "Hol", 8),
+            exception(101, 600, 4, "X", 4),
+        ]);
+        let exceptions = parse_calendar_exceptions(&data);
+        assert_eq!(exceptions.len(), 1);
+        assert_eq!(exceptions[0].name, None);
+        assert_eq!(exceptions[0].from_date, get_date(&data, 424));
+        assert_eq!(exceptions[0].ranges.len(), 1);
+        assert!(exceptions[0].working);
+    }
+
+    #[test]
+    fn calendar_exception_most_negative_name_length_stops_reading() {
+        let data = calendar(&[
+            exception(100, 600, i32::MIN, "", 0),
+            exception(101, 600, 0, "", 0),
+        ]);
+        assert_eq!(names(&parse_calendar_exceptions(&data)), [None]);
+    }
+
+    #[test]
+    fn calendar_exception_name_length_near_i32_max_does_not_overflow() {
+        for name_len in [i32::MAX, i32::MAX - 1, i32::MAX - 3] {
+            let data = calendar(&[
+                exception(100, 600, name_len, "Hol", 8),
+                exception(101, 600, 0, "", 0),
+            ]);
+            // The name is read; the next exception would start past the
+            // end of the data, so reading stops there.
+            assert_eq!(names(&parse_calendar_exceptions(&data)), [Some("Hol")]);
+        }
+    }
+
+    #[test]
+    fn calendar_exception_name_length_past_end_of_data_stops_reading() {
+        // 96 bytes of name claimed, 8 present: the second record is never
+        // reached.
+        let data = calendar(&[
+            exception(100, 600, 96, "Hol", 8),
+            exception(101, 600, 0, "", 0),
+        ]);
+        assert_eq!(names(&parse_calendar_exceptions(&data)), [Some("Hol")]);
+    }
+
+    #[test]
+    fn calendar_exception_odd_name_length_rounds_to_four_bytes() {
+        // Name lengths 1, 3 and 5 are rounded up to 4, 4 and 8 bytes.
+        let data = calendar(&[
+            exception(100, 600, 1, "", 4),
+            exception(101, 600, 3, "A", 4),
+            exception(102, 600, 5, "BC", 8),
+            exception(103, 600, 0, "", 0),
+        ]);
+        let exceptions = parse_calendar_exceptions(&data);
+        assert_eq!(names(&exceptions), [Some(""), Some("A"), Some("BC"), None]);
+        assert_eq!(
+            exceptions[3].from_date,
+            get_date(&data, 424 + 92 + 4 + 92 + 4 + 92 + 8)
+        );
+    }
+
+    #[test]
+    fn negative_duration_does_not_overflow() {
+        // Exception periods.
+        let data = calendar(&[exception(100, -600, 0, "", 0)]);
+        let exceptions = parse_calendar_exceptions(&data);
+        assert_eq!(exceptions.len(), 1);
+        let range = &exceptions[0].ranges[0];
+        assert_eq!(range.start_seconds, 8 * 3600);
+        assert_eq!(range.end_seconds, range.start_seconds);
+
+        // Day hours: Monday with one period of -60 minutes from 08:00.
+        let mut days = vec![0u8; 420];
+        let monday = 60;
+        days[monday + 2..monday + 4].copy_from_slice(&1i16.to_le_bytes());
+        days[monday + 8..monday + 10].copy_from_slice(&4800i16.to_le_bytes());
+        days[monday + 20..monday + 22].copy_from_slice(&(-600i16).to_le_bytes());
+        let hours = parse_calendar_day_hours(&days);
+        let range = &hours[1].as_ref().expect("monday hours").ranges[0];
+        assert_eq!(range.start_seconds, 8 * 3600);
+        assert_eq!(range.end_seconds, range.start_seconds);
+    }
+
+    #[test]
+    fn range_end_seconds_clamps_and_saturates() {
+        assert_eq!(range_end_seconds(100, 60_000), 160);
+        assert_eq!(range_end_seconds(100, -1), 100);
+        assert_eq!(range_end_seconds(100, i64::MIN), 100);
+        assert_eq!(range_end_seconds(u32::MAX - 1, 60_000), u32::MAX);
+        assert_eq!(range_end_seconds(0, i64::MAX), u32::MAX);
+    }
 }
 
 // ---------------------------------------------------------------------

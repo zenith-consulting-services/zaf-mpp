@@ -262,6 +262,11 @@ fn read_calendars(
     Ok(calendars)
 }
 
+/// Working periods per day hours block and per exception record: both
+/// layouts hold six start times followed by six durations (day hours at
+/// offsets 8..20 and 20..44, exceptions at 20..32 and 32..56).
+const MAX_PERIODS: usize = 6;
+
 /// Ported from `AbstractCalendarFactory.processCalendarHours`. Returns
 /// working hours for each of the 7 days (Sunday = index 0), where a "1"
 /// default flag day is represented as `None` here (inherits from the base
@@ -279,7 +284,7 @@ fn parse_calendar_day_hours(data: &[u8]) -> Vec<Option<DayHours>> {
                 return None;
             }
 
-            let period_count = get_short(data, offset + 2).max(0) as usize;
+            let period_count = (get_short(data, offset + 2).max(0) as usize).min(MAX_PERIODS);
             let mut ranges = Vec::with_capacity(period_count);
             for period_index in 0..period_count {
                 let start_offset = offset + 8 + period_index * 2;
@@ -325,7 +330,7 @@ fn parse_calendar_exceptions(data: &[u8]) -> Vec<CalendarException> {
 
         let from_date = get_date(data, offset);
         let to_date = get_date(data, offset + 2);
-        let period_count = get_short(data, offset + 14).max(0) as usize;
+        let period_count = (get_short(data, offset + 14).max(0) as usize).min(MAX_PERIODS);
 
         let mut ranges = Vec::with_capacity(period_count);
         for period_index in 0..period_count {
@@ -361,7 +366,11 @@ fn parse_calendar_exceptions(data: &[u8]) -> Vec<CalendarException> {
         };
         let name_len = raw_name_len.checked_next_multiple_of(4);
         if raw_name_len != 0 {
-            exception.name = Some(get_unicode_string(data, offset + 92));
+            // Read the name within its stated length. The loop check above
+            // guarantees `offset + 92 <= data.len()`.
+            let start = offset + 92;
+            let end = start.saturating_add(raw_name_len).min(data.len());
+            exception.name = Some(get_unicode_string(&data[..end], start));
         }
         exceptions.push(exception);
 
@@ -375,8 +384,8 @@ fn parse_calendar_exceptions(data: &[u8]) -> Vec<CalendarException> {
 }
 
 /// End of a working time range: `start` plus a duration in milliseconds.
-/// A negative duration (only found in malformed files) is treated as zero,
-/// where MPXJ's `LocalTime.plus` would wrap around midnight.
+/// Durations are read as signed values here (MPXJ reads them unsigned); a
+/// duration with the sign bit set is treated as zero length.
 fn range_end_seconds(start: u32, duration_ms: i64) -> u32 {
     let seconds = u32::try_from(duration_ms.max(0) / 1000).unwrap_or(u32::MAX);
     start.saturating_add(seconds)
@@ -529,6 +538,55 @@ mod calendar_exception_tests {
         assert_eq!(range_end_seconds(100, i64::MIN), 100);
         assert_eq!(range_end_seconds(u32::MAX - 1, 60_000), u32::MAX);
         assert_eq!(range_end_seconds(0, i64::MAX), u32::MAX);
+    }
+
+    #[test]
+    fn period_count_is_bounded_to_record_layout() {
+        // Exception periods: a stored count above six reads six periods,
+        // and the following record is still read at the right offset.
+        let mut first = exception(100, 600, 4, "A", 4);
+        first[14..16].copy_from_slice(&100i16.to_le_bytes());
+        let data = calendar(&[first, exception(101, 600, 4, "X", 4)]);
+        let exceptions = parse_calendar_exceptions(&data);
+        assert_eq!(exceptions.len(), 2);
+        assert_eq!(exceptions[0].ranges.len(), MAX_PERIODS);
+        assert_eq!(exceptions[1].from_date, get_date(&data, 424 + 92 + 4));
+        assert_eq!(exceptions[1].name.as_deref(), Some("X"));
+        assert_eq!(exceptions[1].ranges.len(), 1);
+
+        // Day hours: Monday with a stored count above six reads six
+        // periods; Tuesday is read as before.
+        let mut days = vec![0u8; 420];
+        let (monday, tuesday) = (60, 120);
+        days[monday + 2..monday + 4].copy_from_slice(&100i16.to_le_bytes());
+        days[tuesday + 2..tuesday + 4].copy_from_slice(&1i16.to_le_bytes());
+        days[tuesday + 8..tuesday + 10].copy_from_slice(&4800i16.to_le_bytes());
+        days[tuesday + 20..tuesday + 22].copy_from_slice(&600i16.to_le_bytes());
+        let hours = parse_calendar_day_hours(&days);
+        assert_eq!(hours.len(), 7);
+        let monday_hours = hours[1].as_ref().expect("monday hours");
+        assert_eq!(monday_hours.ranges.len(), MAX_PERIODS);
+        let tuesday_hours = hours[2].as_ref().expect("tuesday hours");
+        assert_eq!(tuesday_hours.ranges.len(), 1);
+        assert_eq!(tuesday_hours.ranges[0].start_seconds, 8 * 3600);
+        assert_eq!(tuesday_hours.ranges[0].end_seconds, 9 * 3600);
+    }
+
+    #[test]
+    fn exception_name_is_read_within_stated_length() {
+        // Neither name has a terminator inside its stated length, and each
+        // is followed directly by the next record.
+        let data = calendar(&[
+            exception(100, 600, 2, "Ho", 4),
+            exception(101, 600, 4, "AB", 4),
+            exception(102, 600, 4, "X", 4),
+        ]);
+        let exceptions = parse_calendar_exceptions(&data);
+        assert_eq!(names(&exceptions), [Some("H"), Some("AB"), Some("X")]);
+        assert_eq!(
+            exceptions[2].from_date,
+            get_date(&data, 424 + 92 + 4 + 92 + 4)
+        );
     }
 }
 

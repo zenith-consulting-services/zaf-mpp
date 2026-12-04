@@ -13,10 +13,10 @@ pub const MAX_NESTING_DEPTH: usize = 128;
 /// `stop_above`, so the result is then `stop_above + 1`.
 ///
 /// The count is never lower than the depth `roxmltree` reaches while
-/// parsing the same text: comments, CDATA sections, processing
-/// instructions and `<!...>` declarations are skipped up to their earliest
-/// possible end, quoted attribute values are skipped, and a self-closing
-/// tag adds no depth. Wherever the two could read malformed markup
+/// parsing the same text: comments, CDATA sections and processing
+/// instructions end exactly where `roxmltree` ends them, `<!...>`
+/// declarations (which `roxmltree` rejects) end at the next `>`, quoted
+/// attribute values are skipped, and a self-closing tag adds no depth. Wherever the two could read malformed markup
 /// differently, this scan counts the higher depth or `roxmltree` stops
 /// with an error first.
 pub(crate) fn xml_nesting_depth(text: &str, stop_above: usize) -> usize {
@@ -41,8 +41,8 @@ pub(crate) fn xml_nesting_depth(text: &str, stop_above: usize) -> usize {
         let start = i + offset;
         let rest = &bytes[start..];
         if rest.starts_with(b"<!--") {
-            // Earliest possible end: the `--` of the opener may close it.
-            i = skip_past(start + 2, b"-->");
+            // As roxmltree does: the opener's `--` never closes it.
+            i = skip_past(start + 4, b"-->");
         } else if rest.starts_with(b"<![CDATA[") {
             i = skip_past(start + 9, b"]]>");
         } else if rest.starts_with(b"<?") {
@@ -113,6 +113,9 @@ mod tests {
     #[test]
     fn skips_comments_cdata_and_quoted_values() {
         assert_eq!(depth("<a><!-- <b><c> --></a>"), 1);
+        // A comment ends only at a `-->` after its opener.
+        assert_eq!(depth("<a><!--> <c x=\" --> <b><b></b></b> \" ></a>"), 3);
+        assert_eq!(depth("<a><!---> --> <b></b></a>"), 2);
         assert_eq!(depth("<a><![CDATA[<b><c>]]></a>"), 1);
         assert_eq!(depth("<a x=\"<b>\" y='>'><c></c></a>"), 2);
         assert_eq!(depth("<a x=\"/\"></a>"), 1);

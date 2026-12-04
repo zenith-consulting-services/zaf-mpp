@@ -141,8 +141,8 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
 
     // Depth-first walk: emit WBS summary tasks and their activities in
     // outline order, assigning sequential IDs and outline levels exactly
-    // like MPXJ's updateStructure(), with an explicit stack rather than
-    // recursion. Each WBS path is built once, from its parent's.
+    // like MPXJ's updateStructure(), as an iterative walk. Each WBS path
+    // is built once, from its parent's.
     let mut tasks: Vec<Task> = Vec::new();
 
     struct Frame<'a> {
@@ -829,14 +829,16 @@ fn working_hours_between(
     let first_leftover = from.plus_days(1 + between / 7 * 7);
     for offset in 0..between % 7 {
         let day = first_leftover.plus_days(offset);
-        total += range_seconds(day_ranges(weekday_index(day)), 0, DAY);
+        total = total.saturating_add(range_seconds(day_ranges(weekday_index(day)), 0, DAY));
     }
 
     // Exceptions strictly between replace their weekday's hours.
     for (&day, ranges) in &exception_ranges {
         if from < day && day < to {
-            total += range_seconds(ranges, 0, DAY)
-                - range_seconds(day_ranges(weekday_index(day)), 0, DAY);
+            total = total.saturating_add(
+                range_seconds(ranges, 0, DAY)
+                    - range_seconds(day_ranges(weekday_index(day)), 0, DAY),
+            );
         }
     }
     total as f64 / 3600.0

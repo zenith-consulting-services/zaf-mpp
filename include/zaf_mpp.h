@@ -26,7 +26,9 @@
  *   {"error": {"kind": "<kind>", "message": "<text>"}}
  * <project> is zaf-mpp's Project model (src/model.rs) in full. <kind> is one
  * of not_a_compound_file, unsupported_version, password_protected, corrupt,
- * io, invalid_argument, panic. New project fields and new error kinds may be
+ * io, invalid_argument, panic. Any number inside <project> may be null: a
+ * non-finite value (NaN or infinity, which XER and PMXML text can carry) is
+ * written as null, so decode every number as "number or null". New project fields and new error kinds may be
  * added without changing the ABI version: ignore unknown fields and treat an
  * unknown kind as a failure. Anything else that changes increments the ABI
  * version.
@@ -42,11 +44,22 @@
  * freeing a pointer the library did not return, or one from another loaded
  * copy of the library; writing to a returned string or to the version string.
  *
+ * Not caught, and fatal to a native host process: stack overflow and out of
+ * memory, which are not panics. Known case: deeply nested PMXML overflows the
+ * stack in the XML parser (measured on macOS: about 20,000 levels on an
+ * 8 MiB thread, about 1,000 on a 512 KiB thread). Parse untrusted files on a
+ * thread with a large stack (8 MiB or more) or in a separate process.
+ *
  * Panics. Native builds catch a panic and return {"error": {"kind": "panic"}}.
- * In zaf_mpp.wasm a panic traps the call: treat the trap as a failed parse,
+ * In zaf_mpp.wasm a panic or stack overflow traps the call (any exception the
+ * call throws, RuntimeError or RangeError): treat it as a failed parse,
  * drop the instance and instantiate the module again before the next call.
  *
- * Calls keep no global state and may run concurrently on different buffers.
+ * WebAssembly: pointers and lengths are i32 at the boundary, so a JavaScript
+ * host reads a returned pointer as `ptr >>> 0` (above 2 GiB it is negative).
+ *
+ * Calls keep no state between them and may run concurrently on different
+ * buffers. A caught panic still writes a line to stderr (Rust's panic hook).
  */
 
 #ifndef ZAF_MPP_H

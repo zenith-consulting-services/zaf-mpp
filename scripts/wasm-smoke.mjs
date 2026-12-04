@@ -36,6 +36,11 @@ const module = await WebAssembly.compile(await readFile(wasmPath));
 const exportNames = WebAssembly.Module.exports(module).map((e) => e.name).sort();
 assert.deepEqual(exportNames, EXPECTED_EXPORTS, "export list");
 assert.deepEqual(WebAssembly.Module.imports(module), [], "the module imports nothing");
+assert.equal(
+  WebAssembly.Module.customSections(module, "__wasm_bindgen_unstable").length,
+  0,
+  "no wasm-bindgen section left",
+);
 
 const { exports: zaf } = await WebAssembly.instantiate(module, {});
 
@@ -48,10 +53,10 @@ function readCString(ptr) {
 }
 
 function parseProject(input) {
-  const ptr = zaf.zaf_mpp_alloc(input.length);
+  const ptr = zaf.zaf_mpp_alloc(input.length) >>> 0; // i32 at the boundary
   assert.notEqual(ptr, 0, "zaf_mpp_alloc returned null");
   new Uint8Array(zaf.memory.buffer, ptr, input.length).set(input);
-  const result = zaf.zaf_mpp_parse_project(ptr, input.length);
+  const result = zaf.zaf_mpp_parse_project(ptr, input.length) >>> 0;
   zaf.zaf_mpp_dealloc(ptr, input.length);
   assert.notEqual(result, 0, "zaf_mpp_parse_project returned null");
   const json = readCString(result);
@@ -60,14 +65,14 @@ function parseProject(input) {
 }
 
 assert.equal(zaf.zaf_mpp_abi_version(), 1, "ABI version");
-assert.equal(readCString(zaf.zaf_mpp_version()), crateVersion, "crate version");
+assert.equal(readCString(zaf.zaf_mpp_version() >>> 0), crateVersion, "crate version");
 assert.equal(zaf.zaf_mpp_alloc(0), 0, "alloc(0) is null");
 assert.equal(zaf.zaf_mpp_alloc(0xffffffff), 0, "impossible alloc is null");
 
 const garbage = parseProject(new Uint8Array(64));
 assert.equal(garbage.error?.kind, "unsupported_version", "error envelope on garbage bytes");
 
-const nullWithLength = zaf.zaf_mpp_parse_project(0, 16);
+const nullWithLength = zaf.zaf_mpp_parse_project(0, 16) >>> 0;
 assert.equal(JSON.parse(readCString(nullWithLength)).error?.kind, "invalid_argument");
 zaf.zaf_mpp_free_string(nullWithLength);
 

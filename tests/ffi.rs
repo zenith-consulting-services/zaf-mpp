@@ -75,7 +75,6 @@ fn version_is_the_static_crate_version() {
     let first = zaf_mpp_version();
     let text = unsafe { CStr::from_ptr(first) }.to_str().unwrap();
     assert_eq!(text, env!("CARGO_PKG_VERSION"));
-    assert_eq!(text, "0.4.0");
     // Static: the same pointer every call, nothing to free.
     assert_eq!(zaf_mpp_version(), first);
 }

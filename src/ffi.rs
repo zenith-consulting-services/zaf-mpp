@@ -45,10 +45,12 @@
 //! failure. Removing or renaming anything, or changing a field's meaning
 //! or type, increments [`ZAF_MPP_ABI_VERSION`].
 //!
-//! Floating point fields are written by `serde_json`, which writes a
-//! non-finite value (infinity) as `null`. zaf-mpp maps NaN read from a
-//! file to 0.0, but a crafted file can still carry an infinite cost or
-//! rate; a host decoding into a non-optional number sees `null` there.
+//! Any JSON number in `<project>` may instead be `null`: `serde_json`
+//! writes a non-finite `f64` (NaN or infinity) as `null`. The MPP reader
+//! maps NaN to 0.0, but XER and PMXML numbers are parsed as text, which
+//! accepts `NaN` and `inf`, and a crafted MPP file can hold an infinite
+//! value. A host must decode every number as "number or null" (or treat a
+//! `null` where it needs a number as a failed parse), never assume it.
 //!
 //! # Safety model
 //!
@@ -66,11 +68,24 @@
 //! - **Inputs that are handled safely:** a null input pointer with length
 //!   0 (an empty file), a null input pointer with a non-zero length and a
 //!   length over `isize::MAX` (both an `invalid_argument` error; the
-//!   pointer is never read), any byte content including invalid UTF-8 (a
-//!   typed error or a project, never a crash), freeing null, freeing a
+//!   pointer is never read), byte content of any kind including invalid
+//!   UTF-8 (a typed error or a project; see the exceptions below), freeing
+//!   null, freeing a
 //!   [`zaf_mpp_alloc`] buffer with the wrong length (detected, the buffer
 //!   is kept and nothing is freed), and requesting a zero or impossibly
 //!   large allocation (null returned).
+//! - **Not caught: stack overflow and out of memory.** Neither is a
+//!   panic, so `catch_unwind` cannot turn it into an error, and on native
+//!   targets either one ends the host process. Known case: PMXML nested
+//!   very deeply overflows the stack in the XML parser (roxmltree), which
+//!   recurses per level. Measured on macOS: about 20,000 levels (a 140 KB
+//!   file) on an 8 MiB thread, about 1,000 levels (7 KB) on a 512 KiB
+//!   thread. Until zaf-mpp limits nesting depth itself, a host that parses
+//!   untrusted files should call the parse functions from a thread with a
+//!   large stack (8 MiB or more) or in a separate process. In
+//!   `zaf_mpp.wasm` the same input traps (in JavaScript a `RangeError`,
+//!   not a `WebAssembly.RuntimeError`), which the host handles like any
+//!   other trap.
 //! - **Undefined behaviour the library cannot detect**, so the host must
 //!   not do it: passing an input pointer that is not valid for reads of
 //!   `len` bytes; changing the input buffer from another thread during a
@@ -84,8 +99,9 @@
 //!   library's own Rust global allocator and is freed by the matching
 //!   function here, never by the host's `free`. A WebAssembly host never
 //!   frees anything itself: it calls the exports.
-//! - **Threads.** No function keeps global state, so calls may run
-//!   concurrently on different buffers.
+//! - **Threads.** The parse functions keep no state between calls, so
+//!   calls may run concurrently on different buffers. A caught panic still
+//!   runs Rust's default panic hook, which writes a line to stderr.
 //!
 //! # Usage
 //!
@@ -496,6 +512,43 @@ mod tests {
 
         let other_payload: Box<dyn std::any::Any + Send> = Box::new(42i32);
         assert_eq!(panic_message(&*other_payload), "unknown panic");
+    }
+
+    fn panicking_parser(_: &[u8]) -> Result<Project, MppError> {
+        panic!("synthetic parser panic");
+    }
+
+    /// A payload whose destructor panics as well.
+    struct PanicOnDrop;
+    impl Drop for PanicOnDrop {
+        fn drop(&mut self) {
+            panic!("payload destructor panic");
+        }
+    }
+
+    fn parser_with_panicking_payload(_: &[u8]) -> Result<Project, MppError> {
+        std::panic::panic_any(PanicOnDrop);
+    }
+
+    fn envelope_from(parse: fn(&[u8]) -> Result<Project, MppError>) -> String {
+        let input = b"any bytes";
+        let ptr = unsafe { parse_to_envelope(input.as_ptr(), input.len(), parse) };
+        assert!(!ptr.is_null());
+        unsafe { CString::from_raw(ptr) }.into_string().unwrap()
+    }
+
+    #[test]
+    fn a_parser_panic_becomes_a_panic_error_envelope() {
+        let json = envelope_from(panicking_parser);
+        assert!(json.contains("\"kind\":\"panic\""), "{json}");
+        assert!(json.contains("synthetic parser panic"), "{json}");
+    }
+
+    #[test]
+    fn a_payload_that_panics_on_drop_stays_inside_the_library() {
+        let json = envelope_from(parser_with_panicking_payload);
+        assert!(json.contains("\"kind\":\"panic\""), "{json}");
+        assert!(json.contains("unknown panic"), "{json}");
     }
 
     #[test]

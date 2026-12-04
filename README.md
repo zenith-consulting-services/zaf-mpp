@@ -71,24 +71,31 @@ Each parse returns a NUL-terminated JSON string, `{"ok": <project>}` (the
 full `Project` model) or `{"error": {"kind": "...", "message": "..."}}`.
 That envelope, the error kinds and the export signatures are the stable
 contract that the ABI version covers; new fields can appear without a
-version change, so ignore fields you do not know.
+version change, so ignore fields you do not know. Any number in the project
+may be `null` (a NaN or infinite value, which XER and PMXML text can
+carry), so decode numbers as "number or null".
 
 **Native.** `cargo build --release` produces the `cdylib`. Load it (for
 example with `dlopen` or `libloading`), check `zaf_mpp_abi_version()`,
 call `zaf_mpp_parse_project` with a pointer to the file bytes, decode the
 JSON, then `zaf_mpp_free_string` it. A panic inside zaf-mpp is caught and
-returned as an error of kind `panic`.
+returned as an error of kind `panic`. A stack overflow or running out of
+memory is not a panic and ends the process: deeply nested PMXML can
+overflow the stack in the XML parser, so parse untrusted files on a
+thread with a large stack (8 MiB or more) or in a separate process.
 
 **WebAssembly.** `scripts/build-wasm.sh` builds `target/wasm/zaf_mpp.wasm`
 (no wasm-bindgen; it imports nothing, so instantiate it with an empty
 import object). To parse: `zaf_mpp_alloc(n)`, copy the file bytes into
 `memory` at that offset, `zaf_mpp_parse_project(ptr, n)`,
 `zaf_mpp_dealloc(ptr, n)`, read the NUL-terminated UTF-8 result from
-`memory`, then `zaf_mpp_free_string(result)`. Re-read `memory.buffer` after
+`memory`, then `zaf_mpp_free_string(result)`. Read every returned
+pointer as `ptr >>> 0`: wasm32 returns an i32, which JavaScript sees as
+negative above 2 GiB. Re-read `memory.buffer` after
 each call, because it is replaced when memory grows. A panic cannot be
-caught on this target: the call traps (a `WebAssembly.RuntimeError`). Treat
-that as a failed parse and instantiate the module again before the next
-call. `node scripts/wasm-smoke.mjs` is a working example.
+caught on this target: the call traps. Treat any exception from a call
+(a `WebAssembly.RuntimeError`, or a `RangeError` on stack overflow) as
+a failed parse, and instantiate the module again before the next call. `node scripts/wasm-smoke.mjs` is a working example.
 
 ## Install
 

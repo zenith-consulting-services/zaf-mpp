@@ -1511,7 +1511,8 @@ fn read_assignments(
 ///   as in MPXJ, so a task keeps at most one such assignment.
 ///
 /// MPXJ also skips a record with no var data at that commit; upstream
-/// dropped that check later (780f94fd3), so it is not applied here.
+/// later disabled that check for MPP14 (780f94fd3), so it is not applied
+/// here.
 fn assignment_records<'a>(
     fixed_meta: &FixedMeta,
     fixed_data: &FixedData<'a>,
@@ -1781,5 +1782,21 @@ mod tests {
         let kept = assignment_records(&meta, &data, 4, 8, &[1, 2].into(), &[10].into());
         assert_eq!(kept.len(), 1);
         assert_eq!(get_int(kept[0], 0), 1);
+    }
+
+    #[test]
+    fn assignment_records_follow_meta_offsets() {
+        // Slot 0 points at the second record, slot 1 at the first, and
+        // slot 2 at an offset that names no record.
+        let records = [assignment_record(1, 1, 10), assignment_record(2, 2, 10)];
+        let slots = [slot(0, 110), slot(0, 0), slot(0, 55)];
+        let meta = FixedMeta::parse(&meta_bytes(34, &slots), 34).unwrap();
+        let bytes: Vec<u8> = records.concat();
+        let data = FixedData::parse_fixed_size(&bytes, 110);
+        let kept: Vec<i32> = assignment_records(&meta, &data, 4, 8, &[1, 2].into(), &[10].into())
+            .into_iter()
+            .map(|d| get_int(d, 0))
+            .collect();
+        assert_eq!(kept, vec![2, 1]);
     }
 }

@@ -1557,10 +1557,10 @@ mod tests {
 
     #[test]
     fn resolve_task_meta_index_stops_at_deleted_or_nonempty() {
-        // Previous slot has data: slot 5 starts at 35, so it is 5 bytes long.
+        // Previous slot has data: slot 6 starts at 45, so slot 5 (at 40)
+        // is 5 bytes long.
         let mut with_data = duplicate_layout();
-        with_data[5].offset = 35;
-        with_data[6].offset = 40;
+        with_data[6].offset = 45;
         assert_eq!(resolve(&with_data, &with_data, 50, 6), 6);
 
         // Different offset in Fixed2Meta only: slot 5 is zero-length in both

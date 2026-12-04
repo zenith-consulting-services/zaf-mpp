@@ -319,7 +319,7 @@ fn parse_calendar_exceptions(data: &[u8]) -> Vec<CalendarException> {
     offset += 4;
 
     for _ in 0..exception_count {
-        if offset + 92 > data.len() {
+        if offset.checked_add(92).is_none_or(|end| end > data.len()) {
             break;
         }
 
@@ -375,7 +375,8 @@ fn parse_calendar_exceptions(data: &[u8]) -> Vec<CalendarException> {
 }
 
 /// End of a working time range: `start` plus a duration in milliseconds.
-/// A negative duration (only found in malformed files) is treated as zero.
+/// A negative duration (only found in malformed files) is treated as zero,
+/// where MPXJ's `LocalTime.plus` would wrap around midnight.
 fn range_end_seconds(start: u32, duration_ms: i64) -> u32 {
     let seconds = u32::try_from(duration_ms.max(0) / 1000).unwrap_or(u32::MAX);
     start.saturating_add(seconds)

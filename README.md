@@ -84,11 +84,14 @@ example with `dlopen` or `libloading`), check `zaf_mpp_abi_version()`,
 call `zaf_mpp_parse_project` with a pointer to the file bytes, decode the
 JSON, then `zaf_mpp_free_string` it. A panic inside zaf-mpp is caught and
 returned as an error of kind `panic`. Input nested deeper than
-`MAX_NESTING_DEPTH` levels is refused with an error of kind
-`nesting_too_deep`, and nothing else in the reader recurses on the
-structure of the input, so the stack a parse needs does not grow with
-the input. P6 dates outside the years 1000 to 9999 are read as missing.
-Running out of memory is not a panic and ends the process, and a very
+`MAX_NESTING_DEPTH` (128) levels, or a WBS hierarchy (as the reader
+numbers it) deeper than `MAX_OUTLINE_DEPTH` (1024) levels, is refused
+with an error of kind `nesting_too_deep`, and nothing else in the
+reader recurses on the structure of the input, so the stack a parse
+needs does not grow with the input. That holds for release builds; an
+unoptimised (debug) build needs considerably more stack per level. P6
+dates outside the years 1000 to 9999 are read as missing. Running out
+of memory is not a panic and ends the process, and a very
 large or hostile input can still need a lot of memory. For that reason,
 a host that handles untrusted files should parse them in a separate
 process, so running out of memory ends only that process (which can

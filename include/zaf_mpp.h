@@ -44,10 +44,12 @@
  * freeing a pointer the library did not return, or one from another loaded
  * copy of the library; writing to a returned string or to the version string.
  *
- * Bounded: input nested deeper than the library's depth limit returns
- * nesting_too_deep, and nothing else in the reader recurses on the
- * structure of the input, so the stack a parse needs does not grow with the
- * input. P6 dates outside the years 1000 to 9999 are read as missing.
+ * Bounded: input nested deeper than 128 levels, or a WBS hierarchy (as the
+ * reader numbers it) deeper than 1024 levels, returns nesting_too_deep, and
+ * nothing else in the reader recurses on the structure of the input, so the
+ * stack a parse needs does not grow with the input. That holds for release
+ * builds; an unoptimised (debug) build needs considerably more stack per
+ * level. P6 dates outside the years 1000 to 9999 are read as missing.
  *
  * Not caught, and fatal to a native host process: out of memory, which is
  * not a panic. A very large or hostile input can still need a lot of

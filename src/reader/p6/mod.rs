@@ -25,6 +25,8 @@ pub(crate) mod xer;
 
 mod build;
 
+#[cfg(test)]
+pub(crate) use build::blank_task;
 pub(crate) use build::build_project;
 
 use crate::model::{ConstraintType, RelationType, ResourceType};
@@ -368,9 +370,8 @@ pub(crate) fn parse_datetime(text: &str) -> Option<MppDateTime> {
     })
 }
 
-/// Years a P6 date may fall in. A date outside them is dropped like any
-/// other unreadable date, which keeps every date span (and the calendar
-/// arithmetic over it) bounded.
+/// Years a P6 date may fall in. A date outside them is treated as missing,
+/// like any other unreadable date.
 pub(crate) const YEAR_RANGE: std::ops::RangeInclusive<i32> = 1000..=9999;
 
 /// Whether `date` falls in [`YEAR_RANGE`].

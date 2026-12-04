@@ -8,6 +8,12 @@
 /// stays near 10.
 pub const MAX_NESTING_DEPTH: usize = 128;
 
+/// Deepest WBS hierarchy (outline level, as the readers number it) the
+/// readers accept. Every task carries the full WBS code of its branch, so
+/// this also bounds how many parts a code has. Real schedules stay far
+/// below it.
+pub const MAX_OUTLINE_DEPTH: usize = 1024;
+
 /// Deepest element nesting in `text`, measured without recursion and
 /// without building a tree. Scanning stops as soon as the depth exceeds
 /// `stop_above`, so the result is then `stop_above + 1`.

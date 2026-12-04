@@ -34,7 +34,8 @@
 //! - `{"error": {"kind": "<kind>", "message": "<text>"}}`, where `kind` is
 //!   one of `not_a_compound_file`, `unsupported_version`,
 //!   `password_protected`, `corrupt`, `io`, `nesting_too_deep` (the input
-//!   nests deeper than [`crate::MAX_NESTING_DEPTH`] levels),
+//!   nests deeper than [`crate::MAX_NESTING_DEPTH`] (128) levels, or its
+//!   WBS hierarchy deeper than [`crate::MAX_OUTLINE_DEPTH`] (1024) levels),
 //!   `invalid_argument` (the pointer and length passed in cannot describe
 //!   a buffer) or `panic` (a bug inside zaf-mpp, caught on native
 //!   targets). `message` is for people, not for matching.
@@ -76,11 +77,14 @@
 //!   is kept and nothing is freed), and requesting a zero or impossibly
 //!   large allocation (null returned).
 //! - **Nesting is bounded.** Input nested deeper than
-//!   [`crate::MAX_NESTING_DEPTH`] levels is refused with a
+//!   [`crate::MAX_NESTING_DEPTH`] levels, or a WBS hierarchy (as the
+//!   reader numbers it) deeper than [`crate::MAX_OUTLINE_DEPTH`] levels, is
+//!   refused with a
 //!   `nesting_too_deep` error, and nothing else in the reader recurses on
 //!   the structure of the input, so the stack a parse needs does not grow
-//!   with the input. P6 dates outside the years 1000 to 9999 are read as
-//!   missing.
+//!   with the input. That holds for release builds; an unoptimised (debug)
+//!   build needs considerably more stack per level. P6 dates outside the
+//!   years 1000 to 9999 are read as missing.
 //! - **Not caught: out of memory.** Running out of memory is not a panic,
 //!   so `catch_unwind` cannot turn it into an error, and on a native
 //!   target it ends the host process. A very large or hostile input can

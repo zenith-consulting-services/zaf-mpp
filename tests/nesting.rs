@@ -5,7 +5,9 @@
 //! [`MAX_NESTING_DEPTH`] is refused with a typed error. Inputs are
 //! generated here, and parsing runs on threads with a fixed stack size.
 
-use zaf_mpp::{read_pmxml_bytes, read_xer_bytes, MppError, Project, MAX_NESTING_DEPTH};
+use zaf_mpp::{
+    read_pmxml_bytes, read_xer_bytes, MppError, Project, MAX_NESTING_DEPTH, MAX_OUTLINE_DEPTH,
+};
 
 const SMALL_STACK: usize = 256 * 1024;
 
@@ -158,11 +160,9 @@ fn xer_calendar_over_limit_is_refused() {
     .expect("parses at the limit");
 }
 
-const CHAIN: usize = 5_000;
-
-/// WBS rows forming one parent chain `CHAIN` deep, short names "w".
-fn wbs_chain_rows() -> Vec<String> {
-    (0..CHAIN)
+/// WBS rows forming one parent chain `len` deep, short names "w".
+fn wbs_chain_rows(len: usize) -> Vec<String> {
+    (0..len)
         .map(|i| {
             let parent = if i == 0 {
                 String::new()
@@ -174,9 +174,9 @@ fn wbs_chain_rows() -> Vec<String> {
         .collect()
 }
 
-fn pmxml_wbs_chain() -> String {
+fn pmxml_wbs_chain(len: usize) -> String {
     let mut s = String::from("<APIBusinessObjects><Project><ObjectId>100</ObjectId><Id>PRJ</Id><WBSCodeSeparator>.</WBSCodeSeparator>");
-    for i in 0..CHAIN {
+    for i in 0..len {
         s.push_str(&format!("<WBS><ObjectId>{}</ObjectId>", 1000 + i));
         if i > 0 {
             s.push_str(&format!(
@@ -190,27 +190,70 @@ fn pmxml_wbs_chain() -> String {
     s
 }
 
-fn assert_deep_chain(project: &Project) {
+fn assert_chain_at_limit(project: &Project) {
     let deepest = project
         .tasks
         .iter()
         .max_by_key(|t| t.outline_level)
         .expect("tasks");
-    assert_eq!(deepest.outline_level, CHAIN as i32);
+    assert_eq!(deepest.outline_level, MAX_OUTLINE_DEPTH as i32);
     let wbs = deepest.wbs.as_deref().expect("wbs");
-    assert_eq!(wbs.split('.').count(), CHAIN);
+    assert_eq!(wbs.split('.').count(), MAX_OUTLINE_DEPTH);
+    let total: usize = project
+        .tasks
+        .iter()
+        .filter_map(|t| t.wbs.as_ref())
+        .map(String::len)
+        .sum();
+    assert!(total < 2 * MAX_OUTLINE_DEPTH * MAX_OUTLINE_DEPTH, "{total}");
 }
 
 #[test]
-fn deep_wbs_chain_parses() {
-    let text = xer(WEEKDAYS, &wbs_chain_rows(), &[]);
+fn wbs_chain_at_outline_limit_parses() {
+    let text = xer(WEEKDAYS, &wbs_chain_rows(MAX_OUTLINE_DEPTH), &[]);
     let project = on_stack(SMALL_STACK, move || read_xer_bytes(text.as_bytes())).expect("XER");
-    assert_deep_chain(&project);
-    drop(project);
+    assert_chain_at_limit(&project);
 
-    let text = pmxml_wbs_chain();
+    let text = pmxml_wbs_chain(MAX_OUTLINE_DEPTH);
     let project = on_stack(SMALL_STACK, move || read_pmxml_bytes(text.as_bytes())).expect("PMXML");
-    assert_deep_chain(&project);
+    assert_chain_at_limit(&project);
+}
+
+#[test]
+fn wbs_chain_over_outline_limit_is_refused() {
+    let text = xer(WEEKDAYS, &wbs_chain_rows(MAX_OUTLINE_DEPTH + 1), &[]);
+    assert_nesting_error(on_stack(SMALL_STACK, move || {
+        read_xer_bytes(text.as_bytes())
+    }));
+
+    let text = pmxml_wbs_chain(MAX_OUTLINE_DEPTH + 1);
+    assert_nesting_error(on_stack(SMALL_STACK, move || {
+        read_pmxml_bytes(text.as_bytes())
+    }));
+
+    // An activity under the deepest WBS is one level deeper still.
+    let deepest_wbs = 1000 + MAX_OUTLINE_DEPTH - 1;
+    let tasks = vec![format!(
+        "%R\t2000\t100\t{deepest_wbs}\tA\tA1\tTT_Task\t500\t\t"
+    )];
+    let text = xer(WEEKDAYS, &wbs_chain_rows(MAX_OUTLINE_DEPTH), &tasks);
+    assert_nesting_error(on_stack(SMALL_STACK, move || {
+        read_xer_bytes(text.as_bytes())
+    }));
+}
+
+#[test]
+fn repeated_wbs_rows_parse() {
+    let rows = vec![
+        "%R\t1000\t\t100\tW\tw\t1".to_string(),
+        "%R\t1001\t1000\t100\tW\tw\t1".to_string(),
+        "%R\t1001\t1000\t100\tW\tw\t1".to_string(),
+        "%R\t1002\t1001\t100\tW\tw\t1".to_string(),
+    ];
+    let tasks = vec!["%R\t2000\t100\t1001\tA\tA1\tTT_Task\t500\t\t".to_string()];
+    let text = xer(WEEKDAYS, &rows, &tasks);
+    let project = read_xer_bytes(text.as_bytes()).expect("parses");
+    assert_eq!(project.tasks.len(), rows.len() + tasks.len());
 }
 
 #[test]

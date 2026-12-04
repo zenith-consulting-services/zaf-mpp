@@ -40,6 +40,7 @@ use crate::model::{
     Assignment, Baseline, Calendar, CalendarException, ConstraintType, DayHours, Project,
     ProjectProperties, Relation, RelationType, Resource, ResourceType, Task, TaskMode, TimeRange,
 };
+use crate::reader::depth::MAX_OUTLINE_DEPTH;
 use crate::util::{
     duration_from_raw, get_date, get_double, get_duration_millis, get_duration_time_units,
     get_guid, get_int, get_short, get_time_seconds, get_timestamp, get_unicode_string, MppDuration,
@@ -105,7 +106,7 @@ pub fn read(
     )?;
     read_relations(container, &mut tasks, app_version)?;
     link_hierarchy(&mut tasks);
-    generate_auto_wbs(&mut tasks);
+    generate_auto_wbs(&mut tasks)?;
 
     let resources = read_resources(
         container,
@@ -1086,8 +1087,9 @@ fn link_hierarchy(tasks: &mut [Task]) {
 /// WBS — and only keeps an explicit value when one was actually read.
 /// `tasks` must already be in creation/display order (sorted by `id`, as
 /// `link_hierarchy` above leaves them) since child counters are position
-/// counts, not a function of the tree shape alone.
-fn generate_auto_wbs(tasks: &mut [Task]) {
+/// counts, not a function of the tree shape alone. A hierarchy deeper than
+/// [`MAX_OUTLINE_DEPTH`] is refused.
+fn generate_auto_wbs(tasks: &mut [Task]) -> MppResult<()> {
     // Child counters keyed by parent unique ID, with -1 for top-level
     // tasks (so a parent ID of -1 shares the top-level counter, as it
     // did when this was a map keyed the same way).
@@ -1109,8 +1111,30 @@ fn generate_auto_wbs(tasks: &mut [Task]) {
         .collect();
     crate::util::sort_dedup_keep_last(&mut positions, |e| e.0);
 
+    // Depth of each task's WBS code: the project summary task is 0, a task
+    // under a visible parent one more than that parent, any other task 1.
+    let mut depths = vec![0usize; tasks.len()];
+
     for i in 0..tasks.len() {
         let task = &tasks[i];
+        let visible_parent = task.parent_task_unique_id.and_then(|parent_uid| {
+            positions
+                .binary_search_by_key(&parent_uid, |e| e.0)
+                .ok()
+                .map(|j| positions[j].1)
+                .filter(|&p| p < i)
+        });
+        depths[i] = match (task.unique_id, visible_parent) {
+            (0, _) => 0,
+            (_, Some(p)) => depths[p] + 1,
+            (_, None) => 1,
+        };
+        if depths[i] > MAX_OUTLINE_DEPTH {
+            return Err(MppError::NestingTooDeep {
+                context: "MPP task hierarchy",
+                limit: MAX_OUTLINE_DEPTH,
+            });
+        }
         let auto_wbs = if task.unique_id == 0 {
             "0".to_string()
         } else {
@@ -1122,12 +1146,8 @@ fn generate_auto_wbs(tasks: &mut [Task]) {
             let count = counts[slot];
             match task.parent_task_unique_id {
                 None => count.to_string(),
-                Some(parent_uid) => {
-                    let parent_wbs = positions
-                        .binary_search_by_key(&parent_uid, |e| e.0)
-                        .ok()
-                        .map(|j| positions[j].1)
-                        .filter(|&p| p < i)
+                Some(_) => {
+                    let parent_wbs = visible_parent
                         .and_then(|p| tasks[p].wbs.as_deref())
                         .unwrap_or("");
                     if parent_wbs == "0" {
@@ -1143,6 +1163,7 @@ fn generate_auto_wbs(tasks: &mut [Task]) {
             task.wbs = Some(auto_wbs);
         }
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------
@@ -1626,5 +1647,37 @@ mod tests {
             &bit_flags,
         );
         assert_eq!(flags, (true, TaskMode::ManuallyScheduled));
+    }
+
+    /// A parent chain `len` tasks deep under the project summary task.
+    fn task_chain(len: usize) -> Vec<Task> {
+        let mut tasks = vec![crate::reader::p6::blank_task(0)];
+        for i in 1..=len as i32 {
+            let mut task = crate::reader::p6::blank_task(i);
+            task.parent_task_unique_id = Some(i - 1);
+            tasks.push(task);
+        }
+        tasks
+    }
+
+    #[test]
+    fn auto_wbs_accepts_a_hierarchy_at_the_outline_limit() {
+        let mut tasks = task_chain(MAX_OUTLINE_DEPTH);
+        generate_auto_wbs(&mut tasks).expect("at the limit");
+        let deepest = tasks.last().and_then(|t| t.wbs.as_deref()).expect("wbs");
+        assert_eq!(deepest.split('.').count(), MAX_OUTLINE_DEPTH);
+        let total: usize = tasks
+            .iter()
+            .filter_map(|t| t.wbs.as_ref())
+            .map(String::len)
+            .sum();
+        assert!(total < 2 * MAX_OUTLINE_DEPTH * MAX_OUTLINE_DEPTH, "{total}");
+    }
+
+    #[test]
+    fn auto_wbs_refuses_a_hierarchy_over_the_outline_limit() {
+        let mut tasks = task_chain(MAX_OUTLINE_DEPTH + 1);
+        let err = generate_auto_wbs(&mut tasks).expect_err("over the limit");
+        assert_eq!(err.kind(), "nesting_too_deep");
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "zaf_mpp"
-version = "0.1.0"
+version = "0.4.0"
 edition = "2021"
 description = "Pure-Rust, read-only parser for project schedule files: Microsoft Project MPP14 (Project 2010-365) and Primavera P6 XER/PMXML. A port of the MPXJ read path."
 license = "LGPL-2.1-or-later"
@@ -27,3 +27,13 @@ harness = false
 
 [profile.release]
 panic = "unwind"
+
+# Used by scripts/build-wasm.sh for zaf_mpp.wasm. wasm32-unknown-unknown
+# cannot unwind, so panics abort (the call traps; see src/ffi.rs).
+[profile.wasm-release]
+inherits = "release"
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

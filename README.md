@@ -80,11 +80,12 @@ example with `dlopen` or `libloading`), check `zaf_mpp_abi_version()`,
 call `zaf_mpp_parse_project` with a pointer to the file bytes, decode the
 JSON, then `zaf_mpp_free_string` it. A panic inside zaf-mpp is caught and
 returned as an error of kind `panic`. A stack overflow or running out of
-memory is not a panic and ends the process. Deeply nested PMXML
-overflows the stack in the XML parser (about 20,000 levels, a 140 KB
-file, is enough on an 8 MiB thread; a larger stack only raises the
-limit), so until zaf-mpp limits nesting depth, a host that must survive
-any input parses untrusted files in a separate process.
+memory is not a panic and ends the process. Some malformed or hostile
+inputs can exhaust the stack or memory, or take a very long time to
+parse. A nesting-depth limit and related hardening are planned for the
+next release. Until then, a host that handles untrusted files should
+parse them in a separate process or with a watchdog that can stop a
+slow parse.
 
 **WebAssembly.** `scripts/build-wasm.sh` builds `target/wasm/zaf_mpp.wasm`
 (no wasm-bindgen; it imports nothing, so instantiate it with an empty

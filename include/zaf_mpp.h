@@ -45,12 +45,12 @@
  * copy of the library; writing to a returned string or to the version string.
  *
  * Not caught, and fatal to a native host process: stack overflow and out
- * of memory, which are not panics. Known case: deeply nested PMXML
- * overflows the stack in the XML parser (measured on macOS: about 20,000
- * levels, a 140 KB file, on an 8 MiB thread; about 1,000 levels on a
- * 512 KiB thread). A larger stack only raises that limit. Until zaf-mpp
- * limits nesting depth, a host that must survive any input parses
- * untrusted files in a separate process.
+ * of memory, which are not panics. Some malformed or hostile inputs can
+ * exhaust the stack or memory, or take a very long time to parse. A
+ * nesting-depth limit and related hardening are planned for the next
+ * release. Until then, a host that handles untrusted files should parse
+ * them in a separate process or with a watchdog that can stop a slow
+ * parse.
  *
  * Panics. Native builds catch a panic and return {"error": {"kind": "panic"}}.
  * In zaf_mpp.wasm a panic or stack overflow traps the call (any exception the

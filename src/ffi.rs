@@ -76,17 +76,14 @@
 //!   large allocation (null returned).
 //! - **Not caught: stack overflow and out of memory.** Neither is a
 //!   panic, so `catch_unwind` cannot turn it into an error, and on native
-//!   targets either one ends the host process. Known case: PMXML nested
-//!   very deeply overflows the stack in the XML parser (roxmltree), which
-//!   recurses per level. Measured on macOS: about 20,000 levels (a 140 KB
-//!   file) on an 8 MiB thread, about 1,000 levels (7 KB) on a 512 KiB
-//!   thread. A larger stack only raises that limit; it does not remove
-//!   it. Until zaf-mpp limits nesting depth itself, a native host that
-//!   must survive any input parses untrusted files in a separate
-//!   process. In
-//!   `zaf_mpp.wasm` the same input traps (in JavaScript a `RangeError`,
-//!   not a `WebAssembly.RuntimeError`), which the host handles like any
-//!   other trap.
+//!   targets either one ends the host process. Some malformed or hostile
+//!   inputs can exhaust the stack or memory, or take a very long time to
+//!   parse. A nesting-depth limit and related hardening are planned for
+//!   the next release. Until then, a host that handles untrusted files
+//!   should parse them in a separate process or with a watchdog that can
+//!   stop a slow parse. In `zaf_mpp.wasm` a stack overflow traps (in
+//!   JavaScript either a `RangeError` or a `WebAssembly.RuntimeError`),
+//!   which the host handles like any other trap.
 //! - **Undefined behaviour the library cannot detect**, so the host must
 //!   not do it: passing an input pointer that is not valid for reads of
 //!   `len` bytes; changing the input buffer from another thread during a

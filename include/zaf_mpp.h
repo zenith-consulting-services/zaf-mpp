@@ -15,7 +15,7 @@
  *   zaf_mpp_parse                 zaf_mpp_free_string    exactly once
  *   zaf_mpp_alloc                 zaf_mpp_dealloc        with the same len
  *   zaf_mpp_version               never                  static, read-only
- *   input buffer of a parse call  the caller             borrowed for the call only
+ *   parse input buffer            the caller             borrowed for the call
  *
  * Every pointer the library returns comes from its own allocator. Never pass
  * one to the host's free(), never pass a host pointer to a library free
@@ -28,10 +28,10 @@
  * of not_a_compound_file, unsupported_version, password_protected, corrupt,
  * io, invalid_argument, panic. Any number inside <project> may be null: a
  * non-finite value (NaN or infinity, which XER and PMXML text can carry) is
- * written as null, so decode every number as "number or null". New project fields and new error kinds may be
- * added without changing the ABI version: ignore unknown fields and treat an
- * unknown kind as a failure. Anything else that changes increments the ABI
- * version.
+ * written as null, so decode every number as "number or null". New project
+ * fields and new error kinds may be added without changing the ABI version:
+ * ignore unknown fields and treat an unknown kind as a failure. Anything else
+ * that changes increments the ABI version.
  *
  * Handled safely: input NULL with len 0 (an empty file); input NULL with
  * len > 0, or len > PTRDIFF_MAX (invalid_argument, the pointer is not read);
@@ -44,11 +44,13 @@
  * freeing a pointer the library did not return, or one from another loaded
  * copy of the library; writing to a returned string or to the version string.
  *
- * Not caught, and fatal to a native host process: stack overflow and out of
- * memory, which are not panics. Known case: deeply nested PMXML overflows the
- * stack in the XML parser (measured on macOS: about 20,000 levels on an
- * 8 MiB thread, about 1,000 on a 512 KiB thread). Parse untrusted files on a
- * thread with a large stack (8 MiB or more) or in a separate process.
+ * Not caught, and fatal to a native host process: stack overflow and out
+ * of memory, which are not panics. Known case: deeply nested PMXML
+ * overflows the stack in the XML parser (measured on macOS: about 20,000
+ * levels, a 140 KB file, on an 8 MiB thread; about 1,000 levels on a
+ * 512 KiB thread). A larger stack only raises that limit. Until zaf-mpp
+ * limits nesting depth, a host that must survive any input parses
+ * untrusted files in a separate process.
  *
  * Panics. Native builds catch a panic and return {"error": {"kind": "panic"}}.
  * In zaf_mpp.wasm a panic or stack overflow traps the call (any exception the

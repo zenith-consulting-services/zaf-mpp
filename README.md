@@ -80,9 +80,11 @@ example with `dlopen` or `libloading`), check `zaf_mpp_abi_version()`,
 call `zaf_mpp_parse_project` with a pointer to the file bytes, decode the
 JSON, then `zaf_mpp_free_string` it. A panic inside zaf-mpp is caught and
 returned as an error of kind `panic`. A stack overflow or running out of
-memory is not a panic and ends the process: deeply nested PMXML can
-overflow the stack in the XML parser, so parse untrusted files on a
-thread with a large stack (8 MiB or more) or in a separate process.
+memory is not a panic and ends the process. Deeply nested PMXML
+overflows the stack in the XML parser (about 20,000 levels, a 140 KB
+file, is enough on an 8 MiB thread; a larger stack only raises the
+limit), so until zaf-mpp limits nesting depth, a host that must survive
+any input parses untrusted files in a separate process.
 
 **WebAssembly.** `scripts/build-wasm.sh` builds `target/wasm/zaf_mpp.wasm`
 (no wasm-bindgen; it imports nothing, so instantiate it with an empty
@@ -95,7 +97,8 @@ negative above 2 GiB. Re-read `memory.buffer` after
 each call, because it is replaced when memory grows. A panic cannot be
 caught on this target: the call traps. Treat any exception from a call
 (a `WebAssembly.RuntimeError`, or a `RangeError` on stack overflow) as
-a failed parse, and instantiate the module again before the next call. `node scripts/wasm-smoke.mjs` is a working example.
+a failed parse, and instantiate the module again before the next call.
+`node scripts/wasm-smoke.mjs` is a working example.
 
 ## Install
 

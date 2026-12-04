@@ -80,9 +80,10 @@
 //!   very deeply overflows the stack in the XML parser (roxmltree), which
 //!   recurses per level. Measured on macOS: about 20,000 levels (a 140 KB
 //!   file) on an 8 MiB thread, about 1,000 levels (7 KB) on a 512 KiB
-//!   thread. Until zaf-mpp limits nesting depth itself, a host that parses
-//!   untrusted files should call the parse functions from a thread with a
-//!   large stack (8 MiB or more) or in a separate process. In
+//!   thread. A larger stack only raises that limit; it does not remove
+//!   it. Until zaf-mpp limits nesting depth itself, a native host that
+//!   must survive any input parses untrusted files in a separate
+//!   process. In
 //!   `zaf_mpp.wasm` the same input traps (in JavaScript a `RangeError`,
 //!   not a `WebAssembly.RuntimeError`), which the host handles like any
 //!   other trap.

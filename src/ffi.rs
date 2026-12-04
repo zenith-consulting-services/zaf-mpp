@@ -33,10 +33,11 @@
 //!   model; nothing the Rust API returns is left out.
 //! - `{"error": {"kind": "<kind>", "message": "<text>"}}`, where `kind` is
 //!   one of `not_a_compound_file`, `unsupported_version`,
-//!   `password_protected`, `corrupt`, `io`, `invalid_argument` (the
-//!   pointer and length passed in cannot describe a buffer) or `panic` (a
-//!   bug inside zaf-mpp, caught on native targets). `message` is for
-//!   people, not for matching.
+//!   `password_protected`, `corrupt`, `io`, `nesting_too_deep` (the input
+//!   nests deeper than [`crate::MAX_NESTING_DEPTH`] levels),
+//!   `invalid_argument` (the pointer and length passed in cannot describe
+//!   a buffer) or `panic` (a bug inside zaf-mpp, caught on native
+//!   targets). `message` is for people, not for matching.
 //!
 //! ABI version 1 covers the export names and signatures above, the two
 //! envelope shapes, the error kinds and the meaning of every existing
@@ -74,16 +75,20 @@
 //!   [`zaf_mpp_alloc`] buffer with the wrong length (detected, the buffer
 //!   is kept and nothing is freed), and requesting a zero or impossibly
 //!   large allocation (null returned).
-//! - **Not caught: stack overflow and out of memory.** Neither is a
-//!   panic, so `catch_unwind` cannot turn it into an error, and on native
-//!   targets either one ends the host process. Some malformed or hostile
-//!   inputs can exhaust the stack or memory, or take a very long time to
-//!   parse. A nesting-depth limit and related hardening are planned for
-//!   the next release. Until then, a host that handles untrusted files
-//!   should parse them in a separate process or with a watchdog that can
-//!   stop a slow parse. In `zaf_mpp.wasm` a stack overflow traps (in
-//!   JavaScript either a `RangeError` or a `WebAssembly.RuntimeError`),
-//!   which the host handles like any other trap.
+//! - **Nesting is bounded.** Input nested deeper than
+//!   [`crate::MAX_NESTING_DEPTH`] levels is refused with a
+//!   `nesting_too_deep` error, and nothing else in the reader recurses on
+//!   the structure of the input, so the stack a parse needs does not grow
+//!   with the input. P6 dates outside the years 1000 to 9999 are read as
+//!   missing.
+//! - **Not caught: out of memory.** Running out of memory is not a panic,
+//!   so `catch_unwind` cannot turn it into an error, and on a native
+//!   target it ends the host process. A very large or hostile input can
+//!   still need a lot of memory. For that reason a host that handles
+//!   untrusted files should parse them in a separate process, so running
+//!   out of memory ends only that process (the same process can also
+//!   enforce a time limit). In `zaf_mpp.wasm` running out of memory
+//!   traps, which the host handles like any other trap.
 //! - **Undefined behaviour the library cannot detect**, so the host must
 //!   not do it: passing an input pointer that is not valid for reads of
 //!   `len` bytes; changing the input buffer from another thread during a

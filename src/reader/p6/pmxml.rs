@@ -13,6 +13,7 @@ use roxmltree::Node;
 use super::*;
 use crate::error::{MppError, MppResult};
 use crate::model::Project;
+use crate::reader::depth::{xml_nesting_depth, MAX_NESTING_DEPTH};
 
 /// Read and parse a PMXML file already loaded into memory.
 pub(crate) fn read_pmxml_bytes(bytes: &[u8]) -> MppResult<Project> {
@@ -21,6 +22,13 @@ pub(crate) fn read_pmxml_bytes(bytes: &[u8]) -> MppResult<Project> {
 
 fn parse(bytes: &[u8]) -> MppResult<P6Data> {
     let text = String::from_utf8_lossy(bytes);
+    // roxmltree has no depth option: refuse too-deep documents first.
+    if xml_nesting_depth(&text, MAX_NESTING_DEPTH) > MAX_NESTING_DEPTH {
+        return Err(MppError::NestingTooDeep {
+            context: "PMXML",
+            limit: MAX_NESTING_DEPTH,
+        });
+    }
     let doc = roxmltree::Document::parse(&text).map_err(|e| MppError::UnsupportedVersion {
         detected: format!("not a PMXML file ({e})"),
     })?;

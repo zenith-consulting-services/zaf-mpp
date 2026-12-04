@@ -116,16 +116,7 @@ impl<'a> DirectReader<'a> {
             }
             *entry = next;
         }
-        let mut difat_sector_ids = Vec::new();
-        let mut current = first_difat_sector;
-        while current != END_OF_CHAIN && current != FREE_SECTOR {
-            if current >= num_sectors
-                || difat_sector_ids.len() > num_sectors as usize
-                || difat_sector_ids.contains(&current)
-            {
-                return None;
-            }
-            difat_sector_ids.push(current);
+        let difat_sector_ids = follow_difat_chain(first_difat_sector, num_sectors, |current| {
             let sector = reader.sector(current)?;
             let entries = sector_len / 4;
             for i in 0..entries - 1 {
@@ -135,8 +126,8 @@ impl<'a> DirectReader<'a> {
                 }
                 difat.push(next);
             }
-            current = u32_at(sector, (entries - 1) * 4)?;
-        }
+            u32_at(sector, (entries - 1) * 4)
+        })?;
         while difat.len() > NUM_DIFAT_ENTRIES_IN_HEADER
             && difat.len() > num_fat_sectors as usize
             && difat.last() == Some(&0)
@@ -320,6 +311,36 @@ impl<'a> DirectReader<'a> {
     }
 }
 
+/// Walk the DIFAT sector chain from `first` until `END_OF_CHAIN` or
+/// `FREE_SECTOR`, calling `visit` on each sector to read it and return the
+/// next link. `None` if a link is out of range, a sector repeats (a loop)
+/// or `visit` fails. Visited sectors are tracked in a bitmap.
+fn follow_difat_chain(
+    first: u32,
+    num_sectors: u32,
+    mut visit: impl FnMut(u32) -> Option<u32>,
+) -> Option<Vec<u32>> {
+    let mut ids = Vec::new();
+    let mut seen: Vec<u64> = Vec::new();
+    let mut current = first;
+    while current != END_OF_CHAIN && current != FREE_SECTOR {
+        if current >= num_sectors {
+            return None;
+        }
+        if seen.is_empty() {
+            seen = vec![0; (num_sectors as usize).div_ceil(64)];
+        }
+        let (word, bit) = (current as usize / 64, 1u64 << (current % 64));
+        if seen[word] & bit != 0 {
+            return None;
+        }
+        seen[word] |= bit;
+        ids.push(current);
+        current = visit(current)?;
+    }
+    Some(ids)
+}
+
 /// Walk a FAT or MiniFAT chain to `END_OF_CHAIN`, rejecting the links
 /// `cfb` rejects (out-of-range indices, a return to the first sector),
 /// plus any chain longer than the table itself.
@@ -392,4 +413,45 @@ fn compare_names(name1: &str, name2: &str) -> Option<Ordering> {
             .cmp(name2.bytes().map(|b| b.to_ascii_uppercase())),
         other => other,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A chain over `next` (sector i links to `next[i]`).
+    fn walk(next: &[u32], first: u32) -> Option<Vec<u32>> {
+        follow_difat_chain(first, next.len() as u32, |id| Some(next[id as usize]))
+    }
+
+    #[test]
+    fn difat_chain_follows_links_to_the_end() {
+        assert_eq!(walk(&[2, END_OF_CHAIN, 1], 0), Some(vec![0, 2, 1]));
+        assert_eq!(walk(&[FREE_SECTOR], 0), Some(vec![0]));
+        assert_eq!(walk(&[0], END_OF_CHAIN), Some(vec![]));
+    }
+
+    #[test]
+    fn difat_chain_rejects_out_of_range_links() {
+        assert_eq!(walk(&[5, END_OF_CHAIN], 0), None);
+    }
+
+    #[test]
+    fn difat_chain_with_a_loop_at_the_end_is_rejected() {
+        const LEN: u32 = 1_000_000;
+        let mut next: Vec<u32> = (1..=LEN).collect();
+        next[(LEN - 1) as usize] = END_OF_CHAIN;
+
+        let started = std::time::Instant::now();
+        let ids = walk(&next, 0).expect("a chain without a loop is accepted");
+        assert_eq!(ids.len(), LEN as usize);
+
+        next[(LEN - 1) as usize] = LEN / 2;
+        assert_eq!(walk(&next, 0), None);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "took {:?}",
+            started.elapsed()
+        );
+    }
 }

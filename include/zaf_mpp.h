@@ -26,12 +26,12 @@
  *   {"error": {"kind": "<kind>", "message": "<text>"}}
  * <project> is zaf-mpp's Project model (src/model.rs) in full. <kind> is one
  * of not_a_compound_file, unsupported_version, password_protected, corrupt,
- * io, invalid_argument, panic. Any number inside <project> may be null: a
- * non-finite value (NaN or infinity, which XER and PMXML text can carry) is
- * written as null, so decode every number as "number or null". New project
- * fields and new error kinds may be added without changing the ABI version:
- * ignore unknown fields and treat an unknown kind as a failure. Anything else
- * that changes increments the ABI version.
+ * io, nesting_too_deep, invalid_argument, panic. Any number inside <project>
+ * may be null: a non-finite value (NaN or infinity, which XER and PMXML text
+ * can carry) is written as null, so decode every number as "number or
+ * null". New project fields and new error kinds may be added without
+ * changing the ABI version: ignore unknown fields and treat an unknown kind
+ * as a failed parse. Anything else that changes increments the ABI version.
  *
  * Handled safely: input NULL with len 0 (an empty file); input NULL with
  * len > 0, or len > PTRDIFF_MAX (invalid_argument, the pointer is not read);
@@ -44,18 +44,21 @@
  * freeing a pointer the library did not return, or one from another loaded
  * copy of the library; writing to a returned string or to the version string.
  *
- * Not caught, and fatal to a native host process: stack overflow and out
- * of memory, which are not panics. Some malformed or hostile inputs can
- * exhaust the stack or memory, or take a very long time to parse. A
- * nesting-depth limit and related hardening are planned for the next
- * release. Until then, a host that handles untrusted files should parse
- * them in a separate process or with a watchdog that can stop a slow
- * parse.
+ * Bounded: input nested deeper than the library's depth limit returns
+ * nesting_too_deep, and nothing else in the reader recurses on the
+ * structure of the input, so the stack a parse needs does not grow with the
+ * input. P6 dates outside the years 1000 to 9999 are read as missing.
+ *
+ * Not caught, and fatal to a native host process: out of memory, which is
+ * not a panic. A very large or hostile input can still need a lot of
+ * memory, so a host that handles untrusted files should parse them in a
+ * separate process, where running out of memory ends only that process
+ * (which can also enforce a time limit).
  *
  * Panics. Native builds catch a panic and return {"error": {"kind": "panic"}}.
- * In zaf_mpp.wasm a panic or stack overflow traps the call (any exception the
- * call throws, RuntimeError or RangeError): treat it as a failed parse,
- * drop the instance and instantiate the module again before the next call.
+ * In zaf_mpp.wasm a panic or running out of memory traps the call. Treat any
+ * exception a call throws as a failed parse: drop the instance and
+ * instantiate the module again before the next call.
  *
  * WebAssembly: pointers and lengths are i32 at the boundary, so a JavaScript
  * host reads a returned pointer as `ptr >>> 0` (above 2 GiB it is negative).

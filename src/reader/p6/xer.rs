@@ -16,6 +16,7 @@ use super::structured_text;
 use super::*;
 use crate::error::{corrupt, MppError, MppResult};
 use crate::model::Project;
+use crate::reader::depth::MAX_NESTING_DEPTH;
 
 /// Read and parse an XER file already loaded into memory.
 pub(crate) fn read_xer_bytes(bytes: &[u8]) -> MppResult<Project> {
@@ -266,6 +267,8 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
         }),
     );
 
+    // Calendar data nested past the depth limit fails the whole read.
+    let mut too_deep = false;
     for_each(
         "calendar",
         Box::new(|row| {
@@ -283,11 +286,19 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
                 ..P6Calendar::default()
             };
             if let Some(clndr_data) = row.str("clndr_data") {
-                apply_calendar_data(&mut calendar, clndr_data);
+                if apply_calendar_data(&mut calendar, clndr_data).is_err() {
+                    too_deep = true;
+                }
             }
             data.calendars.push(calendar);
         }),
     );
+    if too_deep {
+        return Err(MppError::NestingTooDeep {
+            context: "XER calendar data",
+            limit: MAX_NESTING_DEPTH,
+        });
+    }
 
     for_each(
         "projwbs",
@@ -491,8 +502,11 @@ fn tokenize(line: &str) -> Vec<String> {
 /// exception tables. Ported from TableContextReader.processCalendar and
 /// friends. Day records are named "1" (Sunday) through "7" (Saturday);
 /// exceptions carry `d` = days since 1899-12-30.
-fn apply_calendar_data(calendar: &mut P6Calendar, clndr_data: &str) {
-    let root = structured_text::parse(clndr_data);
+fn apply_calendar_data(
+    calendar: &mut P6Calendar,
+    clndr_data: &str,
+) -> Result<(), structured_text::TooDeep> {
+    let root = structured_text::parse(clndr_data)?;
     // The root record is CalendarData; tolerate blobs where the day /
     // exception lists are at the top level.
     let base = root.child("CalendarData").unwrap_or(&root);
@@ -528,12 +542,28 @@ fn apply_calendar_data(calendar: &mut P6Calendar, clndr_data: &str) {
             else {
                 continue;
             };
+            let Some(date) = exception_date(days_from_epoch) else {
+                continue;
+            };
             calendar.exceptions.push(P6CalendarException {
-                date: EXCEPTION_EPOCH.plus_days(days_from_epoch),
+                date,
                 ranges: hour_ranges(&exception.children),
             });
         }
     }
+    Ok(())
+}
+
+/// Calendar exception date from its day number, or `None` outside the
+/// supported year range (see [`super::date_in_range`]).
+fn exception_date(days_from_epoch: i64) -> Option<MppDate> {
+    // Rule out day numbers far outside the range before any date
+    // arithmetic.
+    if days_from_epoch.unsigned_abs() > 4_000_000 {
+        return None;
+    }
+    let date = EXCEPTION_EPOCH.plus_days(days_from_epoch);
+    date_in_range(date).then_some(date)
 }
 
 /// Extract (start, end) second-of-day ranges from hour records with `s`

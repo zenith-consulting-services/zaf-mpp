@@ -328,3 +328,21 @@ fn c_header_matches_the_exports() {
     let _: extern "C" fn(usize) -> *mut u8 = zaf_mpp_alloc;
     let _: unsafe extern "C" fn(*mut u8, usize) = zaf_mpp_dealloc;
 }
+
+#[test]
+fn nesting_too_deep_envelope() {
+    let depth = zaf_mpp::MAX_NESTING_DEPTH + 1;
+    let text = format!(
+        "<APIBusinessObjects>{}{}</APIBusinessObjects>",
+        "<a>".repeat(depth - 1),
+        "</a>".repeat(depth - 1)
+    );
+    for envelope in [
+        parse_project(text.as_bytes()),
+        parse_via_library_buffer(text.as_bytes()),
+    ] {
+        assert_eq!(error_kind(&envelope), "nesting_too_deep");
+        let message = envelope["error"]["message"].as_str().expect("message");
+        assert!(message.contains("nesting too deep"), "{message}");
+    }
+}

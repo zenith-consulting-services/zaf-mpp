@@ -33,6 +33,17 @@ pub enum MppError {
     /// Low level I/O failure (short read, seek past end, etc).
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+
+    /// The input nests deeper than the reader accepts (see
+    /// [`crate::MAX_NESTING_DEPTH`]). `context` names the format or the
+    /// part of it that was too deep.
+    #[error("nesting too deep in {context} (limit {limit})")]
+    NestingTooDeep {
+        /// Where the nesting was found, e.g. "PMXML".
+        context: &'static str,
+        /// The depth limit that was exceeded.
+        limit: usize,
+    },
 }
 
 impl MppError {
@@ -44,6 +55,7 @@ impl MppError {
             MppError::PasswordProtected => "password_protected",
             MppError::Corrupt(_) => "corrupt",
             MppError::Io(_) => "io",
+            MppError::NestingTooDeep { .. } => "nesting_too_deep",
         }
     }
 }
@@ -87,6 +99,14 @@ mod tests {
             MppError::Io(std::io::Error::from(std::io::ErrorKind::UnexpectedEof)).kind(),
             "io"
         );
+        assert_eq!(
+            MppError::NestingTooDeep {
+                context: "PMXML",
+                limit: 128
+            }
+            .kind(),
+            "nesting_too_deep"
+        );
     }
 
     #[test]
@@ -112,6 +132,14 @@ mod tests {
         assert_eq!(
             MppError::Corrupt("short read".to_string()).to_string(),
             "corrupt file: short read"
+        );
+        assert_eq!(
+            MppError::NestingTooDeep {
+                context: "PMXML",
+                limit: 128
+            }
+            .to_string(),
+            "nesting too deep in PMXML (limit 128)"
         );
     }
 

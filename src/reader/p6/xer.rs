@@ -390,7 +390,16 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
 
     // Rate tables: P6 defines entries by start date; the entry with the
     // latest start date carries the resource's current rate and max units
-    // (MPXJ keeps the whole table; this model keeps one value).
+    // (MPXJ keeps the whole table; this model keeps one value). Rows that
+    // share the latest start date, such as one row per shift period for a
+    // resource on a shift, go to the row later in the file. Both choices
+    // are deliberate and differ from MPXJ, which reports the entry in force
+    // at the moment the file is read: here a future-dated entry is reported
+    // as soon as it exists, so the same file always gives the same output,
+    // and same-start shift period rows are not resolved by MPXJ's shift
+    // period grouping order (MPXJ commit acdc4ce66), because P6 keeps a
+    // separate rate per shift period and no single value is right for them.
+    // `pmxml.rs` applies the same rule.
     let mut latest_rate = LatestRates::new();
     for_each(
         "rsrcrate",
@@ -748,5 +757,53 @@ mod tests {
         let project = read_xer_bytes(s.as_bytes()).expect("parse");
         assert_eq!(project.properties.title.as_deref(), Some("Main Root"));
         assert_eq!(project.tasks.len(), 1);
+    }
+
+    /// The sample with its RSRCRATE table replaced by `rows`, each
+    /// `(start_date, shift_period_id, cost_per_qty, max_qty_per_hr)`.
+    fn sample_with_rates(rows: &[(&str, &str, &str, &str)]) -> String {
+        let original = "%F\trsrcrate_id\trsrc_id\tstart_date\tcost_per_qty\tmax_qty_per_hr\r\n\
+                        %R\t4500\t4000\t2023-01-01 00:00\t95.5\t1\r\n";
+        let mut table = String::from(
+            "%F\trsrcrate_id\trsrc_id\tstart_date\tshift_period_id\tcost_per_qty\tmax_qty_per_hr\r\n",
+        );
+        for (i, (start, shift, rate, max)) in rows.iter().enumerate() {
+            table.push_str(&format!(
+                "%R\t{}\t4000\t{start}\t{shift}\t{rate}\t{max}\r\n",
+                4500 + i
+            ));
+        }
+        let xer = sample_xer();
+        assert!(xer.contains(original));
+        xer.replace(original, &table)
+    }
+
+    #[test]
+    fn xer_shift_period_rates_same_start() {
+        // One resource, two shift periods, same start date, different
+        // rates. The later row wins; MPXJ would report the first shift
+        // period's entry instead (see the comment on the rate table).
+        let xer = sample_with_rates(&[
+            ("2023-01-01 00:00", "10", "80", "1"),
+            ("2023-01-01 00:00", "20", "120", "0.5"),
+        ]);
+        let project = read_xer_bytes(xer.as_bytes()).expect("parse");
+        let rsrc = &project.resources[0];
+        assert!((rsrc.standard_rate_per_hour - 120.0).abs() < 1e-9);
+        assert!((rsrc.max_units - 50.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn xer_future_dated_rate() {
+        // A rate starting far in the future is reported now: the latest
+        // start date wins, independent of the date the file is read.
+        let xer = sample_with_rates(&[
+            ("2099-01-01 00:00", "", "150", "2"),
+            ("2023-01-01 00:00", "", "95.5", "1"),
+        ]);
+        let project = read_xer_bytes(xer.as_bytes()).expect("parse");
+        let rsrc = &project.resources[0];
+        assert!((rsrc.standard_rate_per_hour - 150.0).abs() < 1e-9);
+        assert!((rsrc.max_units - 200.0).abs() < 1e-9);
     }
 }

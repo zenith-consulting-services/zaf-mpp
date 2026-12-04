@@ -71,7 +71,7 @@ Each parse returns a NUL-terminated JSON string, `{"ok": <project>}` (the
 full `Project` model) or `{"error": {"kind": "...", "message": "..."}}`,
 where `kind` is one of `not_a_compound_file`, `unsupported_version`,
 `password_protected`, `corrupt`, `io`, `nesting_too_deep`,
-`invalid_argument` or `panic`. That envelope, the error kinds and the
+`output_too_large`, `invalid_argument` or `panic`. That envelope, the error kinds and the
 export signatures are the stable contract that the ABI version covers;
 new fields and new error kinds can appear without a version change, so
 ignore fields you do not know and treat a kind you do not know as a
@@ -89,9 +89,12 @@ numbers it) deeper than `MAX_OUTLINE_DEPTH` (1024) levels, is refused
 with an error of kind `nesting_too_deep`, and nothing else in the
 reader recurses on the structure of the input, so the stack a parse
 needs does not grow with the input. That holds for release builds; an
-unoptimised (debug) build needs considerably more stack per level. P6
-dates outside the years 1000 to 9999 are read as missing. Running out
-of memory is not a panic and ends the process, and a very
+unoptimised (debug) build needs considerably more stack per level. The
+WBS codes built for one file total at most `MAX_WBS_TEXT_BYTES` (64
+MiB), past which the error kind is `output_too_large`, and a P6 WBS
+separator is one character (the first of the project's setting, `.` if
+empty). P6 dates outside the years 1000 to 9999 are read as missing.
+Running out of memory is not a panic and ends the process, and a very
 large or hostile input can still need a lot of memory. For that reason,
 a host that handles untrusted files should parse them in a separate
 process, so running out of memory ends only that process (which can

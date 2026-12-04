@@ -15,7 +15,7 @@ use crate::model::{
     Assignment, Baseline, Calendar, CalendarException, DayHours, Project, ProjectProperties,
     Relation, Resource, Task, TaskMode, TimeRange,
 };
-use crate::reader::depth::MAX_OUTLINE_DEPTH;
+use crate::reader::depth::{charge_wbs_text, MAX_OUTLINE_DEPTH};
 
 pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
     // An XER export can contain several projects (the exported one plus any
@@ -68,7 +68,15 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
     };
 
     // ---- WBS hierarchy -------------------------------------------------
-    let wbs_separator = project.wbs_code_separator.as_deref().unwrap_or(".");
+    // P6 separates WBS code parts with one character: the first character
+    // of the project's setting, or "." when it is missing or empty.
+    let wbs_separator: String = project
+        .wbs_code_separator
+        .as_deref()
+        .and_then(|s| s.chars().next())
+        .unwrap_or('.')
+        .to_string();
+    let wbs_separator = wbs_separator.as_str();
 
     let wbs_rows: Vec<&P6Wbs> = data
         .wbs
@@ -153,6 +161,8 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
         path: String,
     }
     // WBS ids already walked: what is filed under an id is emitted once.
+    // `wbs_text` is the total length of the WBS codes handed out so far.
+    let mut wbs_text = 0usize;
     let mut expanded: std::collections::HashSet<i32> = std::collections::HashSet::new();
     let mut stack = vec![Frame {
         children: wbs_children
@@ -181,6 +191,13 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
                 limit: MAX_OUTLINE_DEPTH,
             });
         }
+        let short_name = w.short_name.as_deref().unwrap_or("");
+        let path_len = if frame.path.is_empty() {
+            short_name.len()
+        } else {
+            frame.path.len() + wbs_separator.len() + short_name.len()
+        };
+        charge_wbs_text(&mut wbs_text, path_len, "WBS codes")?;
         let path = if frame.path.is_empty() {
             w.short_name.clone().unwrap_or_default()
         } else {
@@ -201,6 +218,7 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
             .map(Vec::as_slice)
             .unwrap_or(&[])
         {
+            charge_wbs_text(&mut wbs_text, path.len(), "WBS codes")?;
             let auid = activity_uid[&a.task_id];
             tasks.push(new_activity_task(
                 a,

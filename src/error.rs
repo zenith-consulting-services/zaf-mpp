@@ -44,6 +44,17 @@ pub enum MppError {
         /// The depth limit that was exceeded.
         limit: usize,
     },
+
+    /// Reading the input would produce more output of one kind than the
+    /// reader allows (see [`crate::MAX_WBS_TEXT_BYTES`]). `context` names
+    /// what was too large.
+    #[error("output too large: {context} (limit {limit} bytes)")]
+    OutputTooLarge {
+        /// What was too large, e.g. "WBS codes".
+        context: &'static str,
+        /// The byte limit that was exceeded.
+        limit: usize,
+    },
 }
 
 impl MppError {
@@ -56,6 +67,7 @@ impl MppError {
             MppError::Corrupt(_) => "corrupt",
             MppError::Io(_) => "io",
             MppError::NestingTooDeep { .. } => "nesting_too_deep",
+            MppError::OutputTooLarge { .. } => "output_too_large",
         }
     }
 }
@@ -107,6 +119,14 @@ mod tests {
             .kind(),
             "nesting_too_deep"
         );
+        assert_eq!(
+            MppError::OutputTooLarge {
+                context: "WBS codes",
+                limit: 64
+            }
+            .kind(),
+            "output_too_large"
+        );
     }
 
     #[test]
@@ -140,6 +160,14 @@ mod tests {
             }
             .to_string(),
             "nesting too deep in PMXML (limit 128)"
+        );
+        assert_eq!(
+            MppError::OutputTooLarge {
+                context: "WBS codes",
+                limit: 64
+            }
+            .to_string(),
+            "output too large: WBS codes (limit 64 bytes)"
         );
     }
 

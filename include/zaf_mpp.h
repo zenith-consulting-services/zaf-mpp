@@ -26,12 +26,12 @@
  *   {"error": {"kind": "<kind>", "message": "<text>"}}
  * <project> is zaf-mpp's Project model (src/model.rs) in full. <kind> is one
  * of not_a_compound_file, unsupported_version, password_protected, corrupt,
- * io, nesting_too_deep, invalid_argument, panic. Any number inside <project>
- * may be null: a non-finite value (NaN or infinity, which XER and PMXML text
- * can carry) is written as null, so decode every number as "number or
- * null". New project fields and new error kinds may be added without
- * changing the ABI version: ignore unknown fields and treat an unknown kind
- * as a failed parse. Anything else that changes increments the ABI version.
+ * io, nesting_too_deep, output_too_large, invalid_argument, panic. Any
+ * number inside <project> may be null: a non-finite value (NaN or infinity,
+ * which XER and PMXML text can carry) is written as null, so decode every
+ * number as "number or null". New project fields and new error kinds may
+ * be added without changing the ABI version: ignore unknown fields and
+ * treat an unknown kind as a failed parse. Anything else that changes increments the ABI version.
  *
  * Handled safely: input NULL with len 0 (an empty file); input NULL with
  * len > 0, or len > PTRDIFF_MAX (invalid_argument, the pointer is not read);
@@ -49,7 +49,10 @@
  * nothing else in the reader recurses on the structure of the input, so the
  * stack a parse needs does not grow with the input. That holds for release
  * builds; an unoptimised (debug) build needs considerably more stack per
- * level. P6 dates outside the years 1000 to 9999 are read as missing.
+ * level. The WBS codes built for one file total at most 64 MiB
+ * (output_too_large past it), and a P6 WBS separator is one character (the
+ * first of the project's setting, "." if empty). P6 dates outside the years
+ * 1000 to 9999 are read as missing.
  *
  * Not caught, and fatal to a native host process: out of memory, which is
  * not a panic. A very large or hostile input can still need a lot of

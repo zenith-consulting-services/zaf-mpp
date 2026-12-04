@@ -40,7 +40,7 @@ use crate::model::{
     Assignment, Baseline, Calendar, CalendarException, ConstraintType, DayHours, Project,
     ProjectProperties, Relation, RelationType, Resource, ResourceType, Task, TaskMode, TimeRange,
 };
-use crate::reader::depth::MAX_OUTLINE_DEPTH;
+use crate::reader::depth::{charge_wbs_text, MAX_OUTLINE_DEPTH};
 use crate::util::{
     duration_from_raw, get_date, get_double, get_duration_millis, get_duration_time_units,
     get_guid, get_int, get_short, get_time_seconds, get_timestamp, get_unicode_string, MppDuration,
@@ -1088,7 +1088,8 @@ fn link_hierarchy(tasks: &mut [Task]) {
 /// `tasks` must already be in creation/display order (sorted by `id`, as
 /// `link_hierarchy` above leaves them) since child counters are position
 /// counts, not a function of the tree shape alone. A hierarchy deeper than
-/// [`MAX_OUTLINE_DEPTH`] is refused.
+/// [`MAX_OUTLINE_DEPTH`], or generated codes past
+/// [`crate::MAX_WBS_TEXT_BYTES`] in total, is refused.
 fn generate_auto_wbs(tasks: &mut [Task]) -> MppResult<()> {
     // Child counters keyed by parent unique ID, with -1 for top-level
     // tasks (so a parent ID of -1 shares the top-level counter, as it
@@ -1114,6 +1115,8 @@ fn generate_auto_wbs(tasks: &mut [Task]) -> MppResult<()> {
     // Depth of each task's WBS code: the project summary task is 0, a task
     // under a visible parent one more than that parent, any other task 1.
     let mut depths = vec![0usize; tasks.len()];
+    // Total length of the WBS codes generated so far.
+    let mut wbs_text = 0usize;
 
     for i in 0..tasks.len() {
         let task = &tasks[i];
@@ -1135,33 +1138,50 @@ fn generate_auto_wbs(tasks: &mut [Task]) -> MppResult<()> {
                 limit: MAX_OUTLINE_DEPTH,
             });
         }
-        let auto_wbs = if task.unique_id == 0 {
-            "0".to_string()
+        // Sibling position (none for the project summary task), counted
+        // for every task, including those with an explicit WBS.
+        let count = if task.unique_id == 0 {
+            None
         } else {
             let key = task.parent_task_unique_id.unwrap_or(TOP_LEVEL);
             let slot = counter_keys
                 .binary_search(&key)
                 .expect("every key collected");
             counts[slot] += 1;
-            let count = counts[slot];
-            match task.parent_task_unique_id {
-                None => count.to_string(),
-                Some(_) => {
-                    let parent_wbs = visible_parent
-                        .and_then(|p| tasks[p].wbs.as_deref())
-                        .unwrap_or("");
-                    if parent_wbs == "0" {
-                        count.to_string()
-                    } else {
-                        format!("{parent_wbs}.{count}")
-                    }
-                }
+            Some(counts[slot].to_string())
+        };
+        if task.wbs.is_some() {
+            continue;
+        }
+        // The parent code this one extends, if any.
+        let prefix = match (&count, task.parent_task_unique_id) {
+            (Some(_), Some(_)) => {
+                let parent_wbs = visible_parent
+                    .and_then(|p| tasks[p].wbs.as_deref())
+                    .unwrap_or("");
+                (parent_wbs != "0").then_some(parent_wbs)
+            }
+            _ => None,
+        };
+        let auto_wbs = match (count, prefix) {
+            (None, _) => {
+                charge_wbs_text(&mut wbs_text, 1, "WBS codes")?;
+                "0".to_string()
+            }
+            (Some(count), None) => {
+                charge_wbs_text(&mut wbs_text, count.len(), "WBS codes")?;
+                count
+            }
+            (Some(count), Some(parent_wbs)) => {
+                charge_wbs_text(
+                    &mut wbs_text,
+                    parent_wbs.len() + 1 + count.len(),
+                    "WBS codes",
+                )?;
+                format!("{parent_wbs}.{count}")
             }
         };
-        let task = &mut tasks[i];
-        if task.wbs.is_none() {
-            task.wbs = Some(auto_wbs);
-        }
+        tasks[i].wbs = Some(auto_wbs);
     }
     Ok(())
 }
@@ -1679,5 +1699,38 @@ mod tests {
         let mut tasks = task_chain(MAX_OUTLINE_DEPTH + 1);
         let err = generate_auto_wbs(&mut tasks).expect_err("over the limit");
         assert_eq!(err.kind(), "nesting_too_deep");
+    }
+
+    /// A parent with an explicit WBS code `len` bytes long and `children`
+    /// tasks under it, which are numbered from that code.
+    fn long_code_family(len: usize, children: usize) -> Vec<Task> {
+        let mut parent = crate::reader::p6::blank_task(1);
+        parent.wbs = Some("w".repeat(len));
+        let mut tasks = vec![crate::reader::p6::blank_task(0), parent];
+        for i in 0..children as i32 {
+            let mut task = crate::reader::p6::blank_task(2 + i);
+            task.parent_task_unique_id = Some(1);
+            tasks.push(task);
+        }
+        tasks
+    }
+
+    #[test]
+    fn auto_wbs_text_budget_edges() {
+        const LEN: usize = 64 * 1024;
+        // Generated codes: "0" for the summary task, then the parent's code,
+        // a dot and the child's number for each child.
+        let mut total = 1;
+        let mut fit = 0;
+        while total + LEN + 1 + (fit + 1).to_string().len() <= crate::MAX_WBS_TEXT_BYTES {
+            fit += 1;
+            total += LEN + 1 + fit.to_string().len();
+        }
+        let mut tasks = long_code_family(LEN, fit);
+        generate_auto_wbs(&mut tasks).expect("within the budget");
+        drop(tasks);
+        let mut tasks = long_code_family(LEN, fit + 1);
+        let err = generate_auto_wbs(&mut tasks).expect_err("over the budget");
+        assert_eq!(err.kind(), "output_too_large");
     }
 }

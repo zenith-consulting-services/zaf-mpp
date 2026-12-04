@@ -28,7 +28,7 @@ pub use error::MppError;
 pub use model::Project;
 #[doc(hidden)]
 pub use reader::depth::xml_nesting_depth_full;
-pub use reader::depth::{MAX_NESTING_DEPTH, MAX_OUTLINE_DEPTH};
+pub use reader::depth::{MAX_NESTING_DEPTH, MAX_OUTLINE_DEPTH, MAX_WBS_TEXT_BYTES};
 
 /// Read and parse an MPP14 file from disk.
 pub fn read_mpp(path: impl AsRef<Path>) -> Result<Project, MppError> {

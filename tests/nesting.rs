@@ -7,6 +7,7 @@
 
 use zaf_mpp::{
     read_pmxml_bytes, read_xer_bytes, MppError, Project, MAX_NESTING_DEPTH, MAX_OUTLINE_DEPTH,
+    MAX_WBS_TEXT_BYTES,
 };
 
 const SMALL_STACK: usize = 256 * 1024;
@@ -240,6 +241,113 @@ fn wbs_chain_over_outline_limit_is_refused() {
     assert_nesting_error(on_stack(SMALL_STACK, move || {
         read_xer_bytes(text.as_bytes())
     }));
+}
+
+fn total_wbs_bytes(project: &Project) -> usize {
+    project
+        .tasks
+        .iter()
+        .filter_map(|t| t.wbs.as_ref())
+        .map(String::len)
+        .sum()
+}
+
+#[test]
+fn wbs_separator_is_one_character() {
+    let mut text = xer(WEEKDAYS, &wbs_chain_rows(MAX_OUTLINE_DEPTH), &[]);
+    text = text.replace(
+        "%R\t100\tPRJ\tY\t500\t.",
+        &format!("%R\t100\tPRJ\tY\t500\t{}", ":".repeat(64)),
+    );
+    let project = on_stack(SMALL_STACK, move || read_xer_bytes(text.as_bytes())).expect("XER");
+    let deepest = project
+        .tasks
+        .iter()
+        .max_by_key(|t| t.outline_level)
+        .expect("tasks");
+    assert_eq!(
+        deepest.wbs.as_deref().expect("wbs").split(':').count(),
+        MAX_OUTLINE_DEPTH
+    );
+    assert!(total_wbs_bytes(&project) < 2 * MAX_OUTLINE_DEPTH * MAX_OUTLINE_DEPTH);
+
+    let text = pmxml_wbs_chain(MAX_OUTLINE_DEPTH).replace(
+        "<WBSCodeSeparator>.</WBSCodeSeparator>",
+        &format!("<WBSCodeSeparator>{}</WBSCodeSeparator>", ":".repeat(64)),
+    );
+    let project = on_stack(SMALL_STACK, move || read_pmxml_bytes(text.as_bytes())).expect("PMXML");
+    let deepest = project
+        .tasks
+        .iter()
+        .max_by_key(|t| t.outline_level)
+        .expect("tasks");
+    assert_eq!(
+        deepest.wbs.as_deref().expect("wbs").split(':').count(),
+        MAX_OUTLINE_DEPTH
+    );
+    assert!(total_wbs_bytes(&project) < 2 * MAX_OUTLINE_DEPTH * MAX_OUTLINE_DEPTH);
+
+    // An empty separator falls back to ".".
+    let text = xer(WEEKDAYS, &wbs_chain_rows(2), &[])
+        .replace("%R\t100\tPRJ\tY\t500\t.", "%R\t100\tPRJ\tY\t500\t");
+    let project = read_xer_bytes(text.as_bytes()).expect("XER");
+    assert!(project
+        .tasks
+        .iter()
+        .any(|t| t.wbs.as_deref() == Some("w.w")));
+}
+
+/// Code length per WBS short name in the budget tests, and the number of
+/// tasks carrying it that exactly fill the budget.
+const CODE: usize = 64 * 1024;
+const FILL: usize = MAX_WBS_TEXT_BYTES / CODE;
+
+/// XER with one WBS whose code is `CODE` bytes and `activities` activities
+/// under it, each carrying that code.
+fn xer_with_long_code(activities: usize) -> String {
+    let wbs = vec![format!("%R\t1000\t\t100\tW\t{}\t1", "w".repeat(CODE))];
+    let tasks: Vec<String> = (0..activities)
+        .map(|i| format!("%R\t{}\t100\t1000\tA\tA{i}\tTT_Task\t500\t\t", 2000 + i))
+        .collect();
+    xer(WEEKDAYS, &wbs, &tasks)
+}
+
+fn pmxml_with_long_code(activities: usize) -> String {
+    let mut s = format!(
+        "<APIBusinessObjects><Project><ObjectId>100</ObjectId><Id>PRJ</Id><WBS><ObjectId>1000</ObjectId><Code>{}</Code></WBS>",
+        "w".repeat(CODE)
+    );
+    for i in 0..activities {
+        s.push_str(&format!(
+            "<Activity><ObjectId>{}</ObjectId><Id>A{i}</Id><WBSObjectId>1000</WBSObjectId></Activity>",
+            2000 + i
+        ));
+    }
+    s.push_str("</Project></APIBusinessObjects>");
+    s
+}
+
+fn assert_output_too_large(result: Result<Project, MppError>) {
+    match result {
+        Err(e) => assert_eq!(e.kind(), "output_too_large", "unexpected error: {e}"),
+        Ok(_) => panic!("expected an output size error, got a project"),
+    }
+}
+
+#[test]
+fn wbs_text_within_budget_parses() {
+    // The WBS row and FILL - 1 activities: exactly the budget.
+    let project = read_xer_bytes(xer_with_long_code(FILL - 1).as_bytes()).expect("XER");
+    assert_eq!(total_wbs_bytes(&project), MAX_WBS_TEXT_BYTES);
+    drop(project);
+    let project = read_pmxml_bytes(pmxml_with_long_code(FILL - 1).as_bytes()).expect("PMXML");
+    assert_eq!(total_wbs_bytes(&project), MAX_WBS_TEXT_BYTES);
+}
+
+#[test]
+fn wbs_text_over_budget_is_refused() {
+    assert_output_too_large(read_xer_bytes(xer_with_long_code(FILL).as_bytes()));
+    assert_output_too_large(read_pmxml_bytes(pmxml_with_long_code(FILL).as_bytes()));
 }
 
 #[test]

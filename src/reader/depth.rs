@@ -14,6 +14,33 @@ pub const MAX_NESTING_DEPTH: usize = 128;
 /// below it.
 pub const MAX_OUTLINE_DEPTH: usize = 1024;
 
+/// Most bytes of WBS codes the reader may build for one file: the total
+/// length of the codes it writes into tasks (P6: every task's code; MPP:
+/// the codes it numbers itself, not ones stored in the file). Each task
+/// carries the full code of its branch, so this bounds the memory that
+/// copying codes down a hierarchy can take. Real schedules use a tiny
+/// fraction of it.
+pub const MAX_WBS_TEXT_BYTES: usize = 64 * 1024 * 1024;
+
+/// Add `bytes` of WBS text to `total`, or refuse once the file's text would
+/// exceed [`MAX_WBS_TEXT_BYTES`]. Called before the text is built.
+pub(crate) fn charge_wbs_text(
+    total: &mut usize,
+    bytes: usize,
+    context: &'static str,
+) -> crate::error::MppResult<()> {
+    match total.checked_add(bytes) {
+        Some(sum) if sum <= MAX_WBS_TEXT_BYTES => {
+            *total = sum;
+            Ok(())
+        }
+        _ => Err(crate::MppError::OutputTooLarge {
+            context,
+            limit: MAX_WBS_TEXT_BYTES,
+        }),
+    }
+}
+
 /// Deepest element nesting in `text`, measured without recursion and
 /// without building a tree. Scanning stops as soon as the depth exceeds
 /// `stop_above`, so the result is then `stop_above + 1`.

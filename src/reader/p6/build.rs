@@ -10,11 +10,12 @@
 use std::collections::HashMap;
 
 use super::*;
-use crate::error::{corrupt, MppResult};
+use crate::error::{corrupt, MppError, MppResult};
 use crate::model::{
     Assignment, Baseline, Calendar, CalendarException, DayHours, Project, ProjectProperties,
     Relation, Resource, Task, TaskMode, TimeRange,
 };
+use crate::reader::depth::{charge_wbs_text, MAX_OUTLINE_DEPTH};
 
 pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
     // An XER export can contain several projects (the exported one plus any
@@ -67,7 +68,15 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
     };
 
     // ---- WBS hierarchy -------------------------------------------------
-    let wbs_separator = project.wbs_code_separator.as_deref().unwrap_or(".");
+    // P6 separates WBS code parts with one character: the first character
+    // of the project's setting, or "." when it is missing or empty.
+    let wbs_separator: String = project
+        .wbs_code_separator
+        .as_deref()
+        .and_then(|s| s.chars().next())
+        .unwrap_or('.')
+        .to_string();
+    let wbs_separator = wbs_separator.as_str();
 
     let wbs_rows: Vec<&P6Wbs> = data
         .wbs
@@ -141,82 +150,96 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
 
     // Depth-first walk: emit WBS summary tasks and their activities in
     // outline order, assigning sequential IDs and outline levels exactly
-    // like MPXJ's updateStructure().
+    // like MPXJ's updateStructure(), as an iterative walk. Each WBS path
+    // is built once, from its parent's.
     let mut tasks: Vec<Task> = Vec::new();
 
-    #[allow(clippy::too_many_arguments)]
-    fn walk(
-        parent_wbs: Option<i32>,
-        parent_uid: Option<i32>,
+    struct Frame<'a> {
+        children: std::slice::Iter<'a, &'a P6Wbs>,
+        uid: Option<i32>,
         level: i32,
-        parent_path: &str,
-        separator: &str,
-        wbs_children: &HashMap<Option<i32>, Vec<&P6Wbs>>,
-        activity_children: &HashMap<i32, Vec<&P6Activity>>,
-        activity_uid: &HashMap<i32, i32>,
-        longest_path: bool,
-        critical_limit_hours: f64,
-        tasks: &mut Vec<Task>,
-    ) {
-        if let Some(children) = wbs_children.get(&parent_wbs) {
-            for w in children {
-                let path = if parent_path.is_empty() {
-                    w.short_name.clone().unwrap_or_default()
-                } else {
-                    format!(
-                        "{parent_path}{separator}{}",
-                        w.short_name.as_deref().unwrap_or("")
-                    )
-                };
-                let uid = w.wbs_id;
-                tasks.push(new_wbs_task(w, uid, parent_uid, level, &path));
+        path: String,
+    }
+    // WBS ids already walked: what is filed under an id is emitted once.
+    // `wbs_text` is the total length of the WBS codes handed out so far.
+    let mut wbs_text = 0usize;
+    let mut expanded: std::collections::HashSet<i32> = std::collections::HashSet::new();
+    let mut stack = vec![Frame {
+        children: wbs_children
+            .get(&None)
+            .map(|c| c.iter())
+            .unwrap_or_default(),
+        uid: None,
+        level: 1,
+        path: String::new(),
+    }];
+    while let Some(frame) = stack.last_mut() {
+        let Some(w) = frame.children.next() else {
+            stack.pop();
+            continue;
+        };
+        let (parent_uid, level) = (frame.uid, frame.level);
+        // Refuse a hierarchy deeper than the outline limit, counting the
+        // level of this WBS and, if it has any, of its activities.
+        let has_activities = activity_children
+            .get(&w.wbs_id)
+            .is_some_and(|a| !a.is_empty());
+        let deepest = level as usize + usize::from(has_activities);
+        if deepest > MAX_OUTLINE_DEPTH {
+            return Err(MppError::NestingTooDeep {
+                context: "P6 WBS hierarchy",
+                limit: MAX_OUTLINE_DEPTH,
+            });
+        }
+        let short_name = w.short_name.as_deref().unwrap_or("");
+        let path_len = if frame.path.is_empty() {
+            short_name.len()
+        } else {
+            frame.path.len() + wbs_separator.len() + short_name.len()
+        };
+        charge_wbs_text(&mut wbs_text, path_len, "WBS codes")?;
+        let path = if frame.path.is_empty() {
+            w.short_name.clone().unwrap_or_default()
+        } else {
+            format!(
+                "{}{wbs_separator}{}",
+                frame.path,
+                w.short_name.as_deref().unwrap_or("")
+            )
+        };
+        let uid = w.wbs_id;
+        tasks.push(new_wbs_task(w, uid, parent_uid, level, &path));
+        if !expanded.insert(w.wbs_id) {
+            continue;
+        }
 
-                for a in activity_children
-                    .get(&w.wbs_id)
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[])
-                {
-                    let auid = activity_uid[&a.task_id];
-                    tasks.push(new_activity_task(
-                        a,
-                        auid,
-                        Some(uid),
-                        level + 1,
-                        &path,
-                        longest_path,
-                        critical_limit_hours,
-                    ));
-                }
+        for a in activity_children
+            .get(&w.wbs_id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+        {
+            charge_wbs_text(&mut wbs_text, path.len(), "WBS codes")?;
+            let auid = activity_uid[&a.task_id];
+            tasks.push(new_activity_task(
+                a,
+                auid,
+                Some(uid),
+                level + 1,
+                &path,
+                longest_path,
+                critical_limit_hours,
+            ));
+        }
 
-                walk(
-                    Some(w.wbs_id),
-                    Some(uid),
-                    level + 1,
-                    &path,
-                    separator,
-                    wbs_children,
-                    activity_children,
-                    activity_uid,
-                    longest_path,
-                    critical_limit_hours,
-                    tasks,
-                );
-            }
+        if let Some(children) = wbs_children.get(&Some(w.wbs_id)) {
+            stack.push(Frame {
+                children: children.iter(),
+                uid: Some(uid),
+                level: level + 1,
+                path,
+            });
         }
     }
-    walk(
-        None,
-        None,
-        1,
-        "",
-        wbs_separator,
-        &wbs_children,
-        &activity_children,
-        &activity_uid,
-        longest_path,
-        critical_limit_hours,
-        &mut tasks,
-    );
 
     // Activities with no resolvable WBS parent land at the top level,
     // mirroring MPXJ's `m_project.addTask()` fallback.
@@ -371,10 +394,11 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
     // clipping the first and last day to the actual start/finish times so
     // partial days count fractionally, as MS Project's scheduler does.
     if let Some(cal) = default_calendar {
+        let cal = CalendarHours::new(cal);
         for task in tasks.iter_mut().filter(|t| t.summary) {
             if task.duration.is_none() {
                 if let (Some(start), Some(finish)) = (task.start, task.finish) {
-                    task.duration = Some(hours(working_hours_between(cal, start, finish)));
+                    task.duration = Some(hours(working_hours_between(&cal, start, finish)));
                 }
             }
         }
@@ -577,7 +601,7 @@ fn new_activity_task(
     }
 }
 
-fn blank_task(unique_id: i32) -> Task {
+pub(crate) fn blank_task(unique_id: i32) -> Task {
     Task {
         unique_id,
         id: 0,
@@ -762,12 +786,130 @@ fn weekday_index(date: crate::util::MppDate) -> usize {
     ((days_from_civil(date) + 4).rem_euclid(7)) as usize
 }
 
+/// A day's working ranges and their whole-day hours.
+type DayRanges<'a> = (&'a [(u32, u32)], f64);
+
+/// A P6 calendar prepared for working-hour sums: each weekday's ranges
+/// and hours, and the exceptions by date.
+struct CalendarHours<'a> {
+    week: [Vec<(u32, u32)>; 7],
+    week_hours: [f64; 7],
+    /// Exception ranges and their whole-day hours, by date.
+    exceptions: HashMap<crate::util::MppDate, DayRanges<'a>>,
+    /// Exception dates in order, with the working seconds each adds over
+    /// its weekday, and running totals of those differences.
+    exception_order: Vec<(crate::util::MppDate, i64)>,
+}
+
+/// Hours of a whole day's ranges, summed range by range.
+fn range_hours(ranges: &[(u32, u32)]) -> f64 {
+    ranges
+        .iter()
+        .map(|&(s, e)| (e.saturating_sub(s)) as f64 / 3600.0)
+        .sum()
+}
+
+/// Hours of a day's ranges between `lo` and `hi` seconds.
+fn clipped_hours(ranges: &[(u32, u32)], lo: u32, hi: u32) -> f64 {
+    ranges
+        .iter()
+        .map(|&(s, e)| {
+            let s = s.max(lo);
+            let e = e.min(hi);
+            e.saturating_sub(s) as f64 / 3600.0
+        })
+        .sum()
+}
+
+/// Working seconds of a whole day's ranges.
+fn range_seconds(ranges: &[(u32, u32)]) -> i64 {
+    ranges
+        .iter()
+        .map(|&(s, e)| i64::from(e.saturating_sub(s)))
+        .sum()
+}
+
+impl<'a> CalendarHours<'a> {
+    fn new(cal: &'a P6Calendar) -> Self {
+        // A calendar with no day data at all reads as a standard Mon-Fri
+        // 08:00-16:00 week, the same fallback build_calendar applies.
+        let no_day_data = cal.days.iter().all(|d| !d.present);
+        let week: [Vec<(u32, u32)>; 7] = std::array::from_fn(|i| {
+            if no_day_data {
+                if (1..=5).contains(&i) {
+                    vec![(8 * 3600, 16 * 3600)]
+                } else {
+                    Vec::new()
+                }
+            } else {
+                cal.days[i].ranges.clone()
+            }
+        });
+        let week_hours = std::array::from_fn(|i| range_hours(&week[i]));
+        let exceptions: HashMap<_, _> = cal
+            .exceptions
+            .iter()
+            .map(|e| (e.date, (e.ranges.as_slice(), range_hours(&e.ranges))))
+            .collect();
+        let mut exception_order: Vec<_> = exceptions
+            .iter()
+            .map(|(&date, &(ranges, _))| {
+                let delta = range_seconds(ranges) - range_seconds(&week[weekday_index(date)]);
+                (date, delta)
+            })
+            .collect();
+        exception_order.sort_by_key(|&(date, _)| date);
+        let mut running = 0i64;
+        for entry in &mut exception_order {
+            running = running.saturating_add(entry.1);
+            entry.1 = running;
+        }
+        CalendarHours {
+            week,
+            week_hours,
+            exceptions,
+            exception_order,
+        }
+    }
+
+    /// Ranges in force on `day`, and their whole-day hours.
+    fn day(&self, day: crate::util::MppDate) -> (&[(u32, u32)], f64) {
+        match self.exceptions.get(&day) {
+            Some(&(ranges, full)) => (ranges, full),
+            None => {
+                let w = weekday_index(day);
+                (&self.week[w], self.week_hours[w])
+            }
+        }
+    }
+
+    /// Sum of the exception differences for dates strictly between `from`
+    /// and `to`.
+    fn exception_delta(&self, from: crate::util::MppDate, to: crate::util::MppDate) -> i64 {
+        let before = |date| {
+            let n = self.exception_order.partition_point(|&(d, _)| d < date);
+            if n == 0 {
+                0
+            } else {
+                self.exception_order[n - 1].1
+            }
+        };
+        let after_from = self.exception_order.partition_point(|&(d, _)| d <= from);
+        let start = if after_from == 0 {
+            0
+        } else {
+            self.exception_order[after_from - 1].1
+        };
+        before(to) - start
+    }
+}
+
 /// Working hours between two timestamps on a P6 calendar: sum of each
 /// day's working ranges, with single-day exceptions overriding the
 /// weekday pattern, and the first/last day clipped to the start/finish
 /// times so partial days count fractionally.
 fn working_hours_between(
-    cal: &P6Calendar,
+    cal: &CalendarHours,
     from_dt: crate::util::MppDateTime,
     to_dt: crate::util::MppDateTime,
 ) -> f64 {
@@ -775,49 +917,27 @@ fn working_hours_between(
     if to < from || (to == from && to_dt.seconds_since_midnight < from_dt.seconds_since_midnight) {
         return 0.0;
     }
-    let range_hours = |ranges: &[(u32, u32)]| -> f64 {
-        ranges
-            .iter()
-            .map(|&(s, e)| (e.saturating_sub(s)) as f64 / 3600.0)
-            .sum()
-    };
-    let clipped_hours = |ranges: &[(u32, u32)], lo: u32, hi: u32| -> f64 {
-        ranges
-            .iter()
-            .map(|&(s, e)| {
-                let s = s.max(lo);
-                let e = e.min(hi);
-                e.saturating_sub(s) as f64 / 3600.0
-            })
-            .sum()
-    };
-    // A calendar with no day data at all reads as a standard Mon-Fri
-    // 08:00-16:00 week, the same fallback build_calendar applies.
-    let default_week: [Vec<(u32, u32)>; 7] = std::array::from_fn(|i| {
-        if (1..=5).contains(&i) {
-            vec![(8 * 3600, 16 * 3600)]
-        } else {
-            Vec::new()
-        }
-    });
-    let no_day_data = cal.days.iter().all(|d| !d.present);
-    let day_ranges = |weekday: usize| -> &[(u32, u32)] {
-        if no_day_data {
-            &default_week[weekday]
-        } else {
-            &cal.days[weekday].ranges
-        }
-    };
-    let exception_ranges: HashMap<crate::util::MppDate, &Vec<(u32, u32)>> =
-        cal.exceptions.iter().map(|e| (e.date, &e.ranges)).collect();
+    if days_from_civil(to) - days_from_civil(from) <= DAY_BY_DAY_MAX_DAYS {
+        working_hours_day_by_day(cal, from_dt, to_dt)
+    } else {
+        working_hours_whole_weeks(cal, from_dt, to_dt)
+    }
+}
 
+/// Spans up to this many days are summed one day and one range at a time,
+/// which keeps the existing floating-point rounding.
+const DAY_BY_DAY_MAX_DAYS: i64 = 3660;
+
+fn working_hours_day_by_day(
+    cal: &CalendarHours,
+    from_dt: crate::util::MppDateTime,
+    to_dt: crate::util::MppDateTime,
+) -> f64 {
+    let (from, to) = (from_dt.date, to_dt.date);
     let mut total = 0.0;
     let mut day = from;
     loop {
-        let ranges: &[(u32, u32)] = exception_ranges
-            .get(&day)
-            .map(|r| r.as_slice())
-            .unwrap_or_else(|| day_ranges(weekday_index(day)));
+        let (ranges, full) = cal.day(day);
         let lo = if day == from {
             from_dt.seconds_since_midnight
         } else {
@@ -829,7 +949,7 @@ fn working_hours_between(
             24 * 3600
         };
         total += if lo == 0 && hi == 24 * 3600 {
-            range_hours(ranges)
+            full
         } else {
             clipped_hours(ranges, lo, hi)
         };
@@ -839,6 +959,50 @@ fn working_hours_between(
         day = day.plus_days(1);
     }
     total
+}
+
+/// [`working_hours_between`] for long spans: the full days in between are
+/// counted as whole weeks, the leftover days one by one, then corrected
+/// for the exceptions inside the span. Equal to the day-by-day sum up to
+/// floating-point rounding. `from` is before `to`.
+fn working_hours_whole_weeks(
+    cal: &CalendarHours,
+    from_dt: crate::util::MppDateTime,
+    to_dt: crate::util::MppDateTime,
+) -> f64 {
+    const DAY: u32 = 24 * 3600;
+    let (from, to) = (from_dt.date, to_dt.date);
+    let clipped_seconds = |ranges: &[(u32, u32)], lo: u32, hi: u32| -> i64 {
+        if lo == 0 && hi == DAY {
+            return range_seconds(ranges);
+        }
+        ranges
+            .iter()
+            .map(|&(s, e)| i64::from(e.min(hi).saturating_sub(s.max(lo))))
+            .sum()
+    };
+    if from == to {
+        let seconds = clipped_seconds(
+            cal.day(from).0,
+            from_dt.seconds_since_midnight,
+            to_dt.seconds_since_midnight,
+        );
+        return seconds as f64 / 3600.0;
+    }
+    let mut total =
+        clipped_seconds(cal.day(from).0, from_dt.seconds_since_midnight, DAY).saturating_add(
+            clipped_seconds(cal.day(to).0, 0, to_dt.seconds_since_midnight),
+        );
+    let between = days_from_civil(to) - days_from_civil(from) - 1;
+    let week: i64 = cal.week.iter().map(|r| range_seconds(r)).sum();
+    total = total.saturating_add((between / 7).saturating_mul(week));
+    let first_leftover = from.plus_days(1 + between / 7 * 7);
+    for offset in 0..between % 7 {
+        let day = first_leftover.plus_days(offset);
+        total = total.saturating_add(range_seconds(&cal.week[weekday_index(day)]));
+    }
+    total = total.saturating_add(cal.exception_delta(from, to));
+    total as f64 / 3600.0
 }
 
 /// Alphanumeric ("natural") string ordering: digit runs compare as
@@ -1061,18 +1225,74 @@ mod tests {
         };
         // Mon 2026-03-02 00:00 through Sun 2026-03-08 24:00: five 8h days.
         assert!(
-            (working_hours_between(&cal, dt(2026, 3, 2, 0), dt(2026, 3, 8, 24 * 3600)) - 40.0)
+            (working_hours_between(
+                &CalendarHours::new(&cal),
+                dt(2026, 3, 2, 0),
+                dt(2026, 3, 8, 24 * 3600)
+            ) - 40.0)
                 .abs()
                 < 1e-9
         );
         // Starting mid-Monday (12:00) trims 4 working hours off the front;
         // finishing Friday 12:00 trims 4 off the back.
         assert!(
-            (working_hours_between(&cal, dt(2026, 3, 2, 12 * 3600), dt(2026, 3, 6, 12 * 3600))
-                - 32.0)
+            (working_hours_between(
+                &CalendarHours::new(&cal),
+                dt(2026, 3, 2, 12 * 3600),
+                dt(2026, 3, 6, 12 * 3600)
+            ) - 32.0)
                 .abs()
                 < 1e-9
         );
+    }
+
+    #[test]
+    fn whole_weeks_matches_the_day_by_day_sum() {
+        let mut cal = P6Calendar::default();
+        // Uneven ranges, including minutes, on six days.
+        for (i, day) in cal.days.iter_mut().enumerate().skip(1) {
+            day.present = true;
+            day.ranges = vec![
+                (7 * 3600 + 1_200 * i as u32, 12 * 3600),
+                (13 * 3600, 17 * 3600 + 900),
+            ];
+        }
+        let base = crate::util::MppDate::new(2024, 1, 1);
+        for (offset, ranges) in [
+            (3, vec![]),
+            (10, vec![(9 * 3600, 10 * 3600)]),
+            (10, vec![]),
+            (40, vec![(0, 24 * 3600)]),
+        ] {
+            cal.exceptions.push(P6CalendarException {
+                date: base.plus_days(offset),
+                ranges,
+            });
+        }
+        let at = |days: i64, secs: u32| crate::util::MppDateTime {
+            date: base.plus_days(days),
+            seconds_since_midnight: secs,
+        };
+        let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+        for _ in 0..2_000 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let start = (seed % 60) as i64 - 5;
+            let len = (seed >> 8) % 70;
+            let (s1, s2) = (
+                ((seed >> 16) % 86_401) as u32,
+                ((seed >> 40) % 86_401) as u32,
+            );
+            let (from, to) = (at(start, s1), at(start + len as i64, s2));
+            let prepared = CalendarHours::new(&cal);
+            let fast = working_hours_whole_weeks(&prepared, from, to);
+            let slow = working_hours_day_by_day(&prepared, from, to);
+            assert!(
+                (fast - slow).abs() < 1e-6,
+                "{from:?} to {to:?}: {fast} vs {slow}"
+            );
+        }
     }
 }
 

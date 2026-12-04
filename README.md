@@ -68,24 +68,37 @@ pointer, are in [`include/zaf_mpp.h`](include/zaf_mpp.h); the rustdoc on
 | `zaf_mpp_alloc(len)` / `zaf_mpp_dealloc(ptr, len)` | A buffer inside the library, for hosts that must copy input into its memory (WebAssembly). |
 
 Each parse returns a NUL-terminated JSON string, `{"ok": <project>}` (the
-full `Project` model) or `{"error": {"kind": "...", "message": "..."}}`.
-That envelope, the error kinds and the export signatures are the stable
-contract that the ABI version covers; new fields can appear without a
-version change, so ignore fields you do not know. Any number in the project
-may be `null` (a NaN or infinite value, which XER and PMXML text can
-carry), so decode numbers as "number or null".
+full `Project` model) or `{"error": {"kind": "...", "message": "..."}}`,
+where `kind` is one of `not_a_compound_file`, `unsupported_version`,
+`password_protected`, `corrupt`, `io`, `nesting_too_deep`,
+`output_too_large`, `invalid_argument` or `panic`. That envelope, the error kinds and the
+export signatures are the stable contract that the ABI version covers;
+new fields and new error kinds can appear without a version change, so
+ignore fields you do not know and treat a kind you do not know as a
+failed parse. Any number in the project may be `null` (a NaN or infinite
+value, which XER and PMXML text can carry), so decode numbers as "number
+or null".
 
 **Native.** `cargo build --release` produces the `cdylib`. Load it (for
 example with `dlopen` or `libloading`), check `zaf_mpp_abi_version()`,
 call `zaf_mpp_parse_project` with a pointer to the file bytes, decode the
 JSON, then `zaf_mpp_free_string` it. A panic inside zaf-mpp is caught and
-returned as an error of kind `panic`. A stack overflow or running out of
-memory is not a panic and ends the process. Some malformed or hostile
-inputs can exhaust the stack or memory, or take a very long time to
-parse. A nesting-depth limit and related hardening are planned for the
-next release. Until then, a host that handles untrusted files should
-parse them in a separate process or with a watchdog that can stop a
-slow parse.
+returned as an error of kind `panic`. Input nested deeper than
+`MAX_NESTING_DEPTH` (128) levels, or a WBS hierarchy (as the reader
+numbers it) deeper than `MAX_OUTLINE_DEPTH` (1024) levels, is refused
+with an error of kind `nesting_too_deep`, and nothing else in the
+reader recurses on the structure of the input, so the stack a parse
+needs does not grow with the input. That holds for release builds; an
+unoptimised (debug) build needs considerably more stack per level. The
+WBS codes built for one file total at most `MAX_WBS_TEXT_BYTES` (64
+MiB), past which the error kind is `output_too_large`, and a P6 WBS
+separator is one character (the first of the project's setting, `.` if
+empty). P6 dates outside the years 1000 to 9999 are read as missing.
+Running out of memory is not a panic and ends the process, and a very
+large or hostile input can still need a lot of memory. For that reason,
+a host that handles untrusted files should parse them in a separate
+process, so running out of memory ends only that process (which can
+also enforce a time limit).
 
 **WebAssembly.** `scripts/build-wasm.sh` builds `target/wasm/zaf_mpp.wasm`
 (no wasm-bindgen; it imports nothing, so instantiate it with an empty
@@ -96,9 +109,11 @@ import object). To parse: `zaf_mpp_alloc(n)`, copy the file bytes into
 pointer as `ptr >>> 0`: wasm32 returns an i32, which JavaScript sees as
 negative above 2 GiB. Re-read `memory.buffer` after
 each call, because it is replaced when memory grows. A panic cannot be
-caught on this target: the call traps. Treat any exception from a call
-(a `WebAssembly.RuntimeError`, or a `RangeError` on stack overflow) as
-a failed parse, and instantiate the module again before the next call.
+caught on this target: the call traps, as it does on running out of
+memory. Too-deep nesting is not a trap: it returns the
+`nesting_too_deep` error like the native library. Treat any exception
+from a call as a failed parse, and instantiate the module again before
+the next call.
 `node scripts/wasm-smoke.mjs` is a working example.
 
 ## Install

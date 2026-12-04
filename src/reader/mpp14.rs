@@ -551,6 +551,55 @@ fn task_bit_flags(application_version: u32) -> TaskBitFlags {
     }
 }
 
+/// Milestone flag (from FixedMeta) and task mode (from Fixed2Meta).
+fn task_flags(meta: &[u8], meta2: &[u8], bit_flags: &TaskBitFlags) -> (bool, TaskMode) {
+    let milestone = get_int(meta, bit_flags.milestone_meta_offset) & bit_flags.milestone_mask != 0;
+    let task_mode =
+        if get_int(meta2, bit_flags.task_mode_meta2_offset) & bit_flags.task_mode_mask != 0 {
+            TaskMode::ManuallyScheduled
+        } else {
+            TaskMode::AutoScheduled
+        };
+    (milestone, task_mode)
+}
+
+/// Where earlier slots are zero-length duplicates of this slot (same data
+/// offsets in both FixedMeta and Fixed2Meta), Project takes the bit flags
+/// from the earliest one. Returns the slot to read task metadata from;
+/// the data blocks are still read from `index`.
+///
+/// Ported from MPXJ MPP14Reader.resolveTaskDataMetaIndex (commit faefcc4e7).
+fn resolve_task_meta_index(
+    fixed_meta: &FixedMeta,
+    fixed_data: &FixedData<'_>,
+    fixed2_meta: &FixedMeta,
+    fixed2_data: &FixedData<'_>,
+    mut index: usize,
+) -> usize {
+    while index > 3
+        && is_zero_length_duplicate(fixed_meta, fixed_data, index)
+        && is_zero_length_duplicate(fixed2_meta, fixed2_data, index)
+        && get_int(fixed_meta.byte_array(index - 1).unwrap_or(&[]), 0) & 0x06 == 0
+    {
+        index -= 1;
+    }
+    index
+}
+
+/// True if the slot before `index` has no data and the same data offset as
+/// `index`. A missing meta entry (MPXJ would fail on it) stops the walk.
+///
+/// Ported from MPXJ MPP14Reader.isZeroLengthDuplicate (commit faefcc4e7).
+fn is_zero_length_duplicate(meta: &FixedMeta, data: &FixedData<'_>, index: usize) -> bool {
+    if data.byte_array(index - 1).is_some() {
+        return false;
+    }
+    match (meta.byte_array(index - 1), meta.byte_array(index)) {
+        (Some(prev), Some(cur)) => get_int(prev, 4) == get_int(cur, 4),
+        _ => false,
+    }
+}
+
 fn read_tasks(
     container: &mut SliceContainer<'_>,
     project_props: &Props,
@@ -750,8 +799,12 @@ fn read_tasks(
             continue;
         };
         let data2 = fixed2_data.byte_array(index).unwrap_or(&[]);
-        let meta = fixed_meta.byte_array(index).unwrap_or(&[]);
-        let meta2 = fixed2_meta.byte_array(index).unwrap_or(&[]);
+        // Bit flags come from the resolved slot; the data blocks stay at
+        // `index`.
+        let meta_index =
+            resolve_task_meta_index(&fixed_meta, &fixed_data, &fixed2_meta, &fixed2_data, index);
+        let meta = fixed_meta.byte_array(meta_index).unwrap_or(&[]);
+        let meta2 = fixed2_meta.byte_array(meta_index).unwrap_or(&[]);
 
         let id = get_int(pick(data, data2, id_block), id_off);
         let outline_level = get_short(pick(data, data2, outline_block), outline_off);
@@ -775,13 +828,7 @@ fn read_tasks(
             duration_units,
         );
 
-        let task_mode_bit =
-            get_int(meta2, bit_flags.task_mode_meta2_offset) & bit_flags.task_mode_mask != 0;
-        let task_mode = if task_mode_bit {
-            TaskMode::ManuallyScheduled
-        } else {
-            TaskMode::AutoScheduled
-        };
+        let (milestone, task_mode) = task_flags(meta, meta2, &bit_flags);
 
         let scheduled_start = get_timestamp(pick(data, data2, sched_start_block), sched_start_off);
         let scheduled_finish =
@@ -815,9 +862,6 @@ fn read_tasks(
         } else {
             Some(scheduled_duration)
         };
-
-        let milestone =
-            get_int(meta, bit_flags.milestone_meta_offset) & bit_flags.milestone_mask != 0;
 
         let calendar_unique_id = {
             let v = get_int(pick(data, data2, calendar_block), calendar_off);
@@ -1442,4 +1486,145 @@ fn read_assignments(
     }
 
     Ok(assignments)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FIXED_META_MAGIC: u32 = 0xFADFADBA;
+
+    /// One FixedMeta slot: flags at byte 0, data offset at byte 4, plus
+    /// any extra `(byte, value)` pairs.
+    struct Slot {
+        flags: i32,
+        offset: i32,
+        extra: Vec<(usize, u8)>,
+    }
+
+    fn slot(flags: i32, offset: i32) -> Slot {
+        Slot {
+            flags,
+            offset,
+            extra: Vec::new(),
+        }
+    }
+
+    fn meta_bytes(item_size: usize, slots: &[Slot]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&FIXED_META_MAGIC.to_le_bytes());
+        out.extend_from_slice(&0i32.to_le_bytes());
+        out.extend_from_slice(&(slots.len() as i32).to_le_bytes());
+        out.extend_from_slice(&0i32.to_le_bytes());
+        for s in slots {
+            let mut item = vec![0u8; item_size];
+            item[0..4].copy_from_slice(&s.flags.to_le_bytes());
+            item[4..8].copy_from_slice(&s.offset.to_le_bytes());
+            for &(at, v) in &s.extra {
+                item[at] = v;
+            }
+            out.extend_from_slice(&item);
+        }
+        out
+    }
+
+    /// Resolve `index` over a FixedMeta (47 byte items) and a Fixed2Meta
+    /// (92 byte items) built from the given slots, each with `data_len`
+    /// bytes of data.
+    fn resolve(meta1: &[Slot], meta2: &[Slot], data_len: usize, index: usize) -> usize {
+        let m1 = FixedMeta::parse(&meta_bytes(47, meta1), 47).unwrap();
+        let m2 = FixedMeta::parse(&meta_bytes(92, meta2), 92).unwrap();
+        let bytes = vec![0u8; data_len];
+        let d1 = FixedData::parse_with_meta(&m1, &bytes, 0);
+        let d2 = FixedData::parse_with_meta(&m2, &bytes, 0);
+        resolve_task_meta_index(&m1, &d1, &m2, &d2, index)
+    }
+
+    /// Slots 0 to 3 hold 10 bytes each; slots 4, 5 and 6 share offset 40,
+    /// so 4 and 5 are zero-length and 6 holds the last 10 bytes.
+    fn duplicate_layout() -> Vec<Slot> {
+        [0, 10, 20, 30, 40, 40, 40]
+            .iter()
+            .map(|&o| slot(0, o))
+            .collect()
+    }
+
+    #[test]
+    fn resolve_task_meta_index_walks_back_over_zero_length_duplicates() {
+        let index = resolve(&duplicate_layout(), &duplicate_layout(), 50, 6);
+        assert_eq!(index, 4);
+    }
+
+    #[test]
+    fn resolve_task_meta_index_stops_at_deleted_or_nonempty() {
+        // Previous slot has data: slot 5 starts at 35, so it is 5 bytes long.
+        let mut with_data = duplicate_layout();
+        with_data[5].offset = 35;
+        with_data[6].offset = 40;
+        assert_eq!(resolve(&with_data, &with_data, 50, 6), 6);
+
+        // Different offset in Fixed2Meta only: slot 5 is zero-length in both
+        // blocks but its Fixed2Meta offset differs from slot 6's.
+        let mut meta2 = duplicate_layout();
+        meta2[5].offset = 50;
+        assert_eq!(resolve(&duplicate_layout(), &meta2, 50, 6), 6);
+
+        // Flags with 0x02 (deleted) or 0x04 set on the previous slot.
+        for flag in [0x02, 0x04] {
+            let mut flagged = duplicate_layout();
+            flagged[5].flags = flag;
+            assert_eq!(resolve(&flagged, &duplicate_layout(), 50, 6), 6);
+        }
+        // A set flag further back stops the walk there.
+        let mut flagged = duplicate_layout();
+        flagged[4].flags = 0x02;
+        assert_eq!(resolve(&flagged, &duplicate_layout(), 50, 6), 5);
+
+        // Index 3 is the floor even when earlier slots are duplicates too.
+        let floor: Vec<Slot> = [0, 10, 10, 10, 10, 10, 10]
+            .iter()
+            .map(|&o| slot(0, o))
+            .collect();
+        assert_eq!(resolve(&floor, &floor, 20, 6), 3);
+    }
+
+    #[test]
+    fn task_flags_come_from_resolved_slot() {
+        // Project 2016 layout: milestone at FixedMeta byte 10 (0x02), task
+        // mode at Fixed2Meta byte 8 (0x80).
+        let bit_flags = task_bit_flags(16);
+        let mut meta1 = duplicate_layout();
+        meta1[4].extra.push((
+            bit_flags.milestone_meta_offset,
+            bit_flags.milestone_mask as u8,
+        ));
+        let mut meta2 = duplicate_layout();
+        meta2[4].extra.push((
+            bit_flags.task_mode_meta2_offset,
+            bit_flags.task_mode_mask as u8,
+        ));
+
+        let m1 = FixedMeta::parse(&meta_bytes(47, &meta1), 47).unwrap();
+        let m2 = FixedMeta::parse(&meta_bytes(92, &meta2), 92).unwrap();
+        let bytes = vec![0u8; 50];
+        let d1 = FixedData::parse_with_meta(&m1, &bytes, 0);
+        let d2 = FixedData::parse_with_meta(&m2, &bytes, 0);
+
+        // The selected slot (the old behaviour) carries neither flag.
+        let selected = task_flags(
+            m1.byte_array(6).unwrap(),
+            m2.byte_array(6).unwrap(),
+            &bit_flags,
+        );
+        assert_eq!(selected, (false, TaskMode::AutoScheduled));
+
+        let resolved = resolve_task_meta_index(&m1, &d1, &m2, &d2, 6);
+        assert_eq!(resolved, 4);
+        let flags = task_flags(
+            m1.byte_array(resolved).unwrap(),
+            m2.byte_array(resolved).unwrap(),
+            &bit_flags,
+        );
+        assert_eq!(flags, (true, TaskMode::ManuallyScheduled));
+    }
 }

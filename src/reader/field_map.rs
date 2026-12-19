@@ -48,6 +48,15 @@ enum FieldLoc {
     },
 }
 
+/// Where a field's value is stored, as resolved by [`FieldMap::location`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Location {
+    /// At `offset` in fixed-data block `block` (0 or 1).
+    Fixed { block: usize, offset: usize },
+    /// In var data under type `key`.
+    Var { key: i32 },
+}
+
 /// A field map read from one project's `Props` block, keyed by the legacy
 /// field ID MPXJ has used since the original MPX format.
 pub struct FieldMap {
@@ -157,6 +166,20 @@ impl FieldMap {
         match self.get(legacy_id) {
             Some(FieldLoc::Fixed { block, offset }) => (*block, *offset),
             _ => (default_block, default_offset),
+        }
+    }
+
+    /// Where `legacy_id` is stored, fixed or var data, or `default` if the
+    /// on-disk map is absent or has no such entry (or only a meta-data
+    /// entry). For fields MPXJ reads from either place.
+    pub fn location(&self, legacy_id: i32, default: Location) -> Location {
+        match self.get(legacy_id) {
+            Some(FieldLoc::Fixed { block, offset }) => Location::Fixed {
+                block: *block,
+                offset: *offset,
+            },
+            Some(FieldLoc::Var { key }) => Location::Var { key: *key },
+            _ => default,
         }
     }
 

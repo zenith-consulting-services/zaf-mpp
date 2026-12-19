@@ -20,11 +20,13 @@
 //! `getDefaultTaskData`/`getDefaultResourceData`/`getDefaultAssignmentData`
 //! static tables and from the `MppBitFlag` tables in `MPP14Reader`, cited
 //! inline. Only fields in zaf-mpp's documented scope are read: enterprise
-//! and custom fields, hyperlinks, recurring tasks, subprojects, and outline
-//! codes are intentionally not ported (out of scope, see README).
+//! custom fields, hyperlinks, recurring tasks and subprojects are
+//! intentionally not ported (out of scope, see README). Task custom fields
+//! are read by `reader::custom_fields`.
 
 use std::collections::BTreeMap;
 
+use super::custom_fields::TaskCustomFields;
 use super::field_map::{
     FieldMap, ASSIGNMENT_FIELD_MAP, ASSIGNMENT_FIELD_MAP2, RESOURCE_FIELD_MAP, RESOURCE_FIELD_MAP2,
     TASK_FIELD_MAP, TASK_FIELD_MAP2,
@@ -507,6 +509,7 @@ mod task_field {
         for (s, f, d) in BASELINE_N_ESTIMATED {
             ids.extend([s, f, d]);
         }
+        ids.extend(crate::reader::custom_fields::wanted());
         ids
     }
 }
@@ -714,6 +717,8 @@ fn read_tasks(
     let fixed2_data = FixedData::parse_with_meta(&fixed2_meta, &fixed2_data_bytes, 0);
 
     let bit_flags = task_bit_flags(application_version);
+    let custom_fields =
+        TaskCustomFields::new(container, PROJECT_DIR, &field_map, application_version);
 
     // Smallest record we trust as real, complete task data: enough to
     // cover every field this reader looks up in fixed block 0. Real
@@ -988,6 +993,8 @@ fn read_tasks(
             continue;
         }
 
+        let custom_fields = custom_fields.read(&vars, data, data2, meta);
+
         tasks.push(Task {
             unique_id,
             id,
@@ -1031,6 +1038,7 @@ fn read_tasks(
             predecessors: Vec::new(),
             baseline,
             baselines,
+            custom_fields,
         });
     }
 

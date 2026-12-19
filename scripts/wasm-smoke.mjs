@@ -79,6 +79,24 @@ zaf.zaf_mpp_free_string(nullWithLength);
 const fixtures = [
   ["mpp14task.mpp", (p) => p.tasks.some((t) => t.name === "Task #1")],
   ["PredecessorCalendar.xer", (p) => JSON.stringify(p).includes("TEST PROJECT")],
+  [
+    "generated/task-baselines/sf259.mpp",
+    (p) =>
+      p.tasks.some((t) =>
+        t.custom_fields.some(
+          (f) => f.field === "Text3" && f.alias === "Classe" && f.value.value === "Parada",
+        ),
+      ),
+  ],
+  [
+    "generated/task-outlinecodes/task-outlinecodes-project2013-mpp14.mpp",
+    (p) =>
+      p.tasks.some((t) =>
+        t.custom_fields.some(
+          (f) => f.value.type === "outline_code" && f.value.value === "OC1A.OC1B",
+        ),
+      ),
+  ],
 ];
 for (const [name, check] of fixtures) {
   let bytes;

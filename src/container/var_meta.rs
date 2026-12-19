@@ -54,6 +54,13 @@ impl VarMeta {
         Ok(VarMeta { entries })
     }
 
+    /// A block with no entries.
+    pub(crate) fn empty() -> VarMeta {
+        VarMeta {
+            entries: Vec::new(),
+        }
+    }
+
     /// Every `(unique_id, field_type, offset)` entry for one unique ID,
     /// sorted by field type.
     pub(crate) fn entity(&self, unique_id: i32) -> &[(i32, i32, i32)] {

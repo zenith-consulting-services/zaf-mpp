@@ -2,8 +2,10 @@
 
 use std::fmt;
 
-/// Errors produced while reading an MPP file.
+/// Errors produced while reading a schedule file. More kinds may be added,
+/// so a `match` needs a wildcard arm.
 #[derive(thiserror::Error, Debug)]
+#[non_exhaustive]
 pub enum MppError {
     /// The file is not a valid OLE2 / CFB compound document, so it cannot
     /// be an MPP file at all.

@@ -127,6 +127,8 @@ Add it as a git dependency:
 zaf-mpp = { git = "https://github.com/zenith-consulting-services/zaf-mpp" }
 ```
 
+See [`CHANGELOG.md`](CHANGELOG.md) for what changed in each release.
+
 ## Testing and benchmarks
 
 ```sh

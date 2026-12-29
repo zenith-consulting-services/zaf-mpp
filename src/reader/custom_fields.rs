@@ -69,7 +69,7 @@ const TEXT_VALUE_LENGTH: usize = 512;
 
 /// The longest outline code path followed, in levels. MPXJ recurses
 /// without a limit; this keeps a cyclic parent chain finite.
-const MAX_OUTLINE_DEPTH: usize = 64;
+const MAX_CODE_LEVELS: usize = 64;
 
 /// `MPPUtility.getShort`, which is unsigned.
 fn get_unsigned_short(data: &[u8], offset: usize) -> i32 {
@@ -708,7 +708,7 @@ impl<'a> ValueTable<'a> {
         let leaf = self.by_id(unique_id)?;
         let mut levels = vec![self.text(leaf)?];
         let mut next = leaf.parent_unique_id;
-        while next != 0 && levels.len() < MAX_OUTLINE_DEPTH {
+        while next != 0 && levels.len() < MAX_CODE_LEVELS {
             let Some(item) = self.by_id(next) else {
                 break;
             };
@@ -884,7 +884,7 @@ mod tests {
         let mut t = table();
         t.items[0].parent_unique_id = 2; // 1 -> 2 -> 1 -> ...
         let path = t.outline_code(&reference(0x0701, 2)).unwrap();
-        assert_eq!(path.split('.').count(), MAX_OUTLINE_DEPTH);
+        assert_eq!(path.split('.').count(), MAX_CODE_LEVELS);
     }
 
     #[test]

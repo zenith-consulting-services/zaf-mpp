@@ -13,7 +13,8 @@
 
 - A null input pointer with a non-zero length is now an error of kind
   `invalid_argument`. It was read as an empty file. Null with length 0 is
-  still an empty file.
+  still an empty file. A length larger than any buffer can be is an
+  `invalid_argument` error too.
 - New error kinds: `invalid_argument`, `nesting_too_deep` and
   `output_too_large`. The interface version, `zaf_mpp_abi_version()`, is 1.
 
@@ -24,30 +25,37 @@
   as in MPXJ. Some files therefore give fewer assignments.
 - MPP: task milestone and manually scheduled flags are read from the first
   duplicate metadata record, as in MPXJ.
-- MPP: an invalid name length in a calendar exception ends the exceptions of
-  that calendar, as in MPXJ, and fields placed outside their record are
-  absent.
-- P6: an empty WBS code separator is read as `.`. Any other separator is
-  used in full, as before and as in MPXJ.
+- MPP: a negative name length in a calendar exception ends the exceptions of
+  that calendar, as in MPXJ. Exception names are read within their stated
+  length, and a day or exception has at most six working periods.
+- MPP: fields placed outside their record are absent.
+- P6: activity IDs that are also WBS IDs are replaced in file order, as in
+  MPXJ, so the same file always gives the same IDs. The order varied from
+  run to run before.
+- P6: when a WBS ID is repeated, its activities and child WBS are returned
+  once.
+- P6: the duration of a summary spanning more than 3660 days can differ in
+  its last decimal places.
 - P6: dates outside the years 1000 to 9999 are read as missing.
-- Notes: an invalid RTF hex escape is dropped and the rest of the note kept.
+- Notes: an invalid RTF hex escape is dropped without the markup after it,
+  and a single hex digit before a backslash is read as that digit.
 
 ### Limits
 
 Files past these limits are refused with an error. Real schedules stay far
 below them.
 
-- 128 levels of nested input (`MAX_NESTING_DEPTH`) and 1024 WBS levels
-  (`MAX_OUTLINE_DEPTH`): `nesting_too_deep`.
+- 128 levels of nested input (`MAX_NESTING_DEPTH`) and 1024 WBS or task
+  outline levels (`MAX_OUTLINE_DEPTH`): `nesting_too_deep`.
 - 64 MiB of WBS codes in one file (`MAX_WBS_TEXT_BYTES`): `output_too_large`.
 - PMXML: 128 XML namespace declarations in scope at one element and 1024
   attributes on one element: `corrupt`.
 
 ### Added
 
-- `zaf_mpp_parse_project`, `zaf_mpp_abi_version`, `zaf_mpp_version`,
-  `zaf_mpp_alloc` and `zaf_mpp_dealloc`, the header `include/zaf_mpp.h`, and
-  a WebAssembly build (`scripts/build-wasm.sh`).
+- `zaf_mpp_abi_version`, `zaf_mpp_version`, `zaf_mpp_alloc` and
+  `zaf_mpp_dealloc`, the header `include/zaf_mpp.h`, and a WebAssembly build
+  (`scripts/build-wasm.sh`).
 
 ### Dependencies
 

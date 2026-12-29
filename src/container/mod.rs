@@ -113,6 +113,10 @@ impl<'a> SliceContainer<'a> {
     pub(crate) fn storage_exists(&self, path: &str) -> bool {
         self.ole.storage_exists(path)
     }
+
+    pub(crate) fn stream_exists(&self, path: &str) -> bool {
+        self.ole.stream_exists(path)
+    }
 }
 
 #[cfg(test)]

@@ -161,6 +161,45 @@ pub struct Task {
     pub baseline: Baseline,
     /// Baselines 1 through 10, indexed 0..=9.
     pub baselines: [Baseline; 10],
+
+    /// The task's custom fields that have a value (MPP14 only; empty for
+    /// P6), in Project's field order: Text1-30, Start1-10, Finish1-10,
+    /// Number1-20, Date1-10, Duration1-10, Cost1-10, Flag1-20, Outline
+    /// Code1-10. A flag appears only when it is set.
+    pub custom_fields: Vec<CustomField>,
+}
+
+/// One custom field value on a task, such as Text1 or Outline Code3.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CustomField {
+    /// The field's name as Project names it: "Text1", "Outline Code3".
+    pub field: String,
+    /// The name the user gave the field in Customize Fields, if any.
+    pub alias: Option<String>,
+    pub value: CustomFieldValue,
+}
+
+/// A custom field value. Serialises as `{"type": "...", "value": ...}`.
+///
+/// A Start, Finish, Date or Duration field can hold text instead of its
+/// usual type (Project allows text in these fields); it is then a
+/// [`CustomFieldValue::Text`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "type", content = "value", rename_all = "snake_case")]
+pub enum CustomFieldValue {
+    Text(String),
+    Number(f64),
+    Date(MppDateTime),
+    /// Scaled like the task's own durations (see
+    /// [`crate::util::duration_from_raw`]), in the units of the field's
+    /// companion units field.
+    Duration(MppDuration),
+    /// In currency units (stored in hundredths).
+    Cost(f64),
+    /// Always `true`: an unset flag is left out.
+    Flag(bool),
+    /// The value's full path, levels joined with ".", e.g. "OC1A.OC1B".
+    OutlineCode(String),
 }
 
 /// Task dependency type. Ordinal values match MPXJ's `RelationType`

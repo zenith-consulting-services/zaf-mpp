@@ -26,13 +26,23 @@ In scope: project properties, task hierarchy and scheduling fields
 vs auto scheduling, critical path and slack), task dependencies with lag,
 resources, resource assignments, baselines 0 through 10 (for P6, baseline
 0 is populated from the planned/"target" values, matching MPXJ's
-planned-attributes baseline strategy), and calendar working time
-including exceptions.
+planned-attributes baseline strategy), calendar working time
+including exceptions, and MPP14 task custom fields.
 
-Out of scope: all write support, enterprise and custom fields, views and
-other presentation data, VBA, and P6 concepts with no MPP counterpart in
-the model (activity codes, UDFs, expense items, activity steps, roles,
-shifts, notebook topics).
+Task custom fields (`Task::custom_fields`) are Text1-30, Start1-10,
+Finish1-10, Number1-20, Date1-10, Duration1-10, Cost1-10, Flag1-20 and
+Outline Code1-10, each with the alias the user gave the field. Only
+fields with a value are listed (a flag only when set). A value picked
+from a lookup table is resolved to the value itself, and an outline code
+to its full path, levels joined with "." (`"OC1A.OC1B"`). In JSON each is
+`{"field": "Text1", "alias": "Trade", "value": {"type": "text", "value":
+"Concrete"}}`, with value types `text`, `number`, `date`, `duration`,
+`cost`, `flag` and `outline_code`.
+
+Out of scope: all write support, enterprise custom fields, resource and
+assignment custom fields, views and other presentation data, VBA, and P6
+concepts with no MPP counterpart in the model (activity codes, UDFs,
+expense items, activity steps, roles, shifts, notebook topics).
 
 ## Usage
 

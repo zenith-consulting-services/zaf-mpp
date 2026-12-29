@@ -631,6 +631,7 @@ pub(crate) fn blank_task(unique_id: i32) -> Task {
         predecessors: Vec::new(),
         baseline: Baseline::default(),
         baselines: Default::default(),
+        custom_fields: Vec::new(),
     }
 }
 

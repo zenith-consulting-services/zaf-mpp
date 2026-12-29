@@ -1,12 +1,25 @@
-//! Nesting-depth limit for the readers whose parsers recurse once per
+//! Nesting-depth and size limits for the readers whose parsers recurse once per
 //! level of input nesting (the PMXML element tree and the XER calendar
 //! structured text). Deeper input is refused with
 //! [`MppError::NestingTooDeep`](crate::MppError::NestingTooDeep).
+
+use crate::error::corrupt;
 
 /// Deepest nesting the recursive parsers accept. Real schedule files stay
 /// far below it: P6 nests by schema rather than by data, so their depth
 /// stays near 10.
 pub const MAX_NESTING_DEPTH: usize = 128;
+
+/// Most XML namespace declarations that may be in scope at one element:
+/// its own plus those of the elements around it. The XML parser copies the
+/// bindings in scope for every element that declares one, so this bounds
+/// the time and memory they can take. P6 declares one or two, on the root.
+pub(crate) const MAX_NAMESPACES_IN_SCOPE: usize = 128;
+
+/// Most attributes one XML element may have. The XML parser compares each
+/// attribute of an element with the others. PMXML keeps its data in
+/// elements, not attributes.
+pub(crate) const MAX_ATTRIBUTES_PER_ELEMENT: usize = 1024;
 
 /// Deepest WBS hierarchy (outline level, as the readers number it) the
 /// readers accept. Every task carries the full WBS code of its branch, so
@@ -53,6 +66,67 @@ pub(crate) fn charge_wbs_text(
 /// differently, this scan counts the higher depth or `roxmltree` stops
 /// with an error first.
 pub(crate) fn xml_nesting_depth(text: &str, stop_above: usize) -> usize {
+    // Without limits on names the scan has no error to return.
+    scan_xml(text, stop_above, usize::MAX, usize::MAX).unwrap_or_default()
+}
+
+/// Refuse `text` if the XML parser would need too much stack, time or
+/// memory for it: nesting deeper than [`MAX_NESTING_DEPTH`], more than
+/// [`MAX_NAMESPACES_IN_SCOPE`] namespace declarations in scope, or more
+/// than [`MAX_ATTRIBUTES_PER_ELEMENT`] attributes on one element. Takes
+/// time linear in the length of `text`.
+pub(crate) fn check_xml(text: &str, context: &'static str) -> crate::error::MppResult<()> {
+    let depth = scan_xml(
+        text,
+        MAX_NESTING_DEPTH,
+        MAX_NAMESPACES_IN_SCOPE,
+        MAX_ATTRIBUTES_PER_ELEMENT,
+    )
+    .map_err(|e| match e {
+        TooMany::Namespaces => corrupt(format!(
+            "{context} has more than {MAX_NAMESPACES_IN_SCOPE} namespace declarations in scope"
+        )),
+        TooMany::Attributes => corrupt(format!(
+            "{context} has an element with more than {MAX_ATTRIBUTES_PER_ELEMENT} attributes"
+        )),
+    })?;
+    if depth > MAX_NESTING_DEPTH {
+        return Err(crate::MppError::NestingTooDeep {
+            context,
+            limit: MAX_NESTING_DEPTH,
+        });
+    }
+    Ok(())
+}
+
+/// Which limit on names [`scan_xml`] found exceeded.
+enum TooMany {
+    Namespaces,
+    Attributes,
+}
+
+/// Whether the attribute whose `=` follows `before` declares a namespace
+/// (`xmlns` or `xmlns:prefix`).
+fn declares_namespace(before: &[u8]) -> bool {
+    let name = before.trim_ascii_end();
+    let start = name
+        .iter()
+        .rposition(|b| b.is_ascii_whitespace() || matches!(b, b'"' | b'\'' | b'=' | b'<'))
+        .map_or(0, |p| p + 1);
+    name.get(start..).is_some_and(|n| n.starts_with(b"xmlns"))
+}
+
+/// The scan behind [`xml_nesting_depth`], which also counts attributes
+/// (every unquoted `=` in a start tag) and namespace declarations.
+fn scan_xml(
+    text: &str,
+    stop_above: usize,
+    max_namespaces: usize,
+    max_attributes: usize,
+) -> Result<usize, TooMany> {
+    // Declarations on each open element, and their sum.
+    let mut declared: Vec<usize> = Vec::new();
+    let mut in_scope = 0usize;
     let bytes = text.as_bytes();
     let len = bytes.len();
     let mut depth = 0usize;
@@ -84,12 +158,15 @@ pub(crate) fn xml_nesting_depth(text: &str, stop_above: usize) -> usize {
             i = skip_past(start + 2, b">");
         } else if rest.starts_with(b"</") {
             depth = depth.saturating_sub(1);
+            in_scope -= declared.pop().unwrap_or(0);
             i = skip_past(start + 2, b">");
         } else {
             // Start tag: find its closing `>` outside quoted values.
             let mut j = start + 1;
             let mut quote: Option<u8> = None;
             let mut last_unquoted = 0u8;
+            let mut attributes = 0usize;
+            let mut namespaces = 0usize;
             while j < len {
                 let b = bytes[j];
                 match quote {
@@ -97,6 +174,18 @@ pub(crate) fn xml_nesting_depth(text: &str, stop_above: usize) -> usize {
                     Some(_) => {}
                     None if b == b'"' || b == b'\'' => quote = Some(b),
                     None if b == b'>' => break,
+                    None if b == b'=' => {
+                        attributes += 1;
+                        if attributes > max_attributes {
+                            return Err(TooMany::Attributes);
+                        }
+                        if declares_namespace(&bytes[start..j]) {
+                            namespaces += 1;
+                            if in_scope + namespaces > max_namespaces {
+                                return Err(TooMany::Namespaces);
+                            }
+                        }
+                    }
                     None => {}
                 }
                 if quote.is_none() && b != b'"' && b != b'\'' {
@@ -106,18 +195,20 @@ pub(crate) fn xml_nesting_depth(text: &str, stop_above: usize) -> usize {
             }
             let self_closing = j < len && last_unquoted == b'/';
             if !self_closing {
+                declared.push(namespaces);
+                in_scope += namespaces;
                 depth += 1;
                 if depth > deepest {
                     deepest = depth;
                     if deepest > stop_above {
-                        return deepest;
+                        return Ok(deepest);
                     }
                 }
             }
             i = j + 1;
         }
     }
-    deepest
+    Ok(deepest)
 }
 
 /// Full depth of `text` with no early stop. Test support only.
@@ -152,6 +243,36 @@ mod tests {
         assert_eq!(depth("<a><![CDATA[<b><c>]]></a>"), 1);
         assert_eq!(depth("<a x=\"<b>\" y='>'><c></c></a>"), 2);
         assert_eq!(depth("<a x=\"/\"></a>"), 1);
+    }
+
+    fn root_with(n: usize, attribute: &str, rest: &str) -> String {
+        let attributes: String = (0..n).map(|i| format!(" {attribute}{i} = 'v'")).collect();
+        format!("<r{attributes}>{rest}</r>")
+    }
+
+    #[test]
+    fn counts_namespaces_in_scope() {
+        const MAX: usize = MAX_NAMESPACES_IN_SCOPE;
+        let check = |text: &str| check_xml(text, "PMXML");
+        assert!(check(&root_with(MAX, "xmlns:p", "")).is_ok());
+        assert!(check(&root_with(MAX + 1, "xmlns:p", "")).is_err());
+        // Declarations around an element count, those of siblings do not.
+        let siblings = "<c xmlns='a'/><c xmlns:x=\"a\"></c>".repeat(MAX);
+        assert!(check(&root_with(MAX - 1, "xmlns:p", &siblings)).is_ok());
+        let err = check(&root_with(MAX, "xmlns:p", "<c xmlns='a'/>")).expect_err("over");
+        assert_eq!(err.kind(), "corrupt");
+        // Quoted text, comments and ordinary attributes are not declarations.
+        let quoted = "<c x=\" xmlns:a='b'\"/><!-- <c xmlns:a='b'> -->".repeat(MAX + 1);
+        assert!(check(&root_with(MAX, "xmlns:p", &quoted)).is_ok());
+        assert!(check(&root_with(MAX + 1, "a", "")).is_ok());
+    }
+
+    #[test]
+    fn counts_attributes_per_element() {
+        const MAX: usize = MAX_ATTRIBUTES_PER_ELEMENT;
+        assert!(check_xml(&root_with(MAX, "a", "<c a='1'/>"), "PMXML").is_ok());
+        let err = check_xml(&root_with(MAX + 1, "a", ""), "PMXML").expect_err("over");
+        assert_eq!(err.kind(), "corrupt");
     }
 
     #[test]

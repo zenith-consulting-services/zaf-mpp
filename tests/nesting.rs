@@ -78,6 +78,30 @@ fn pmxml_at_limit_is_accepted() {
 }
 
 #[test]
+fn pmxml_namespace_declarations_are_bounded() {
+    let names: String = (0..200).map(|i| format!(" xmlns:p{i}='u{i}'")).collect();
+    let text = format!("<APIBusinessObjects{names}><Project/></APIBusinessObjects>");
+    let err = read_pmxml_bytes(text.as_bytes()).expect_err("too many declarations");
+    assert_eq!(err.kind(), "corrupt", "{err}");
+
+    let attributes: String = (0..1100).map(|i| format!(" a{i}='v'")).collect();
+    let text = format!("<APIBusinessObjects{attributes}><Project/></APIBusinessObjects>");
+    let err = read_pmxml_bytes(text.as_bytes()).expect_err("too many attributes");
+    assert_eq!(err.kind(), "corrupt", "{err}");
+}
+
+#[test]
+fn pmxml_with_a_declaration_on_every_element_parses() {
+    let xsi = "xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'";
+    let text = format!(
+        "<APIBusinessObjects xmlns='http://xmlns.oracle.com/Primavera/P6/V8.3/API/BusinessObjects'>\
+         <Project><ObjectId>1</ObjectId>{}</Project></APIBusinessObjects>",
+        format!("<Note {xsi}/>").repeat(5000)
+    );
+    read_pmxml_bytes(text.as_bytes()).expect("PMXML");
+}
+
+#[test]
 fn pre_scan_hides_nothing() {
     let depth = MAX_NESTING_DEPTH - 1;
     let open = "<a>".repeat(depth - 1);

@@ -84,6 +84,11 @@ const deepCalendar = `${"(0||a()(".repeat(over)}${"))".repeat(over)}`;
 const deepXer = `ERMHDR\t19\r\n%T\tCALENDAR\r\n%F\tclndr_id\tclndr_data\r\n%R\t1\t${deepCalendar}\r\n%E\r\n`;
 assert.equal(parseProject(encoder.encode(deepXer)).error?.kind, "nesting_too_deep", "deep XER calendar");
 
+// So are more XML namespace declarations in scope than the reader accepts.
+const names = Array.from({ length: 2000 }, (_, i) => ` xmlns:p${i}="u${i}"`).join("");
+const manyNames = `<APIBusinessObjects${names}>${'<a xmlns:q="u"/>'.repeat(2000)}</APIBusinessObjects>`;
+assert.equal(parseProject(encoder.encode(manyNames)).error?.kind, "corrupt", "namespaces in PMXML");
+
 const nullWithLength = zaf.zaf_mpp_parse_project(0, 16) >>> 0;
 assert.equal(JSON.parse(readCString(nullWithLength)).error?.kind, "invalid_argument");
 zaf.zaf_mpp_free_string(nullWithLength);

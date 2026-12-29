@@ -65,7 +65,9 @@ impl<'a> FixedData<'a> {
                     .filter(|m| m.len() >= 8)
                     .map(|m| get_int(m, 4))
                     .unwrap_or(item_offset as i32);
-                (next_offset - item_offset as i32).max(0) as usize
+                // Wraps like MPXJ's Java int subtraction. A wrapped result
+                // is larger than the data and is capped below.
+                next_offset.wrapping_sub(item_offset as i32).max(0) as usize
             };
 
             let available = data.len() - item_offset;
@@ -237,5 +239,16 @@ mod tests {
         let data = [0u8; 16];
         let fd = FixedData::parse_with_meta(&meta, &data, 0);
         assert_eq!(fd.byte_array(0), None);
+    }
+
+    #[test]
+    fn extreme_next_offset_does_not_overflow() {
+        // The size of the first record is the distance to the next offset,
+        // capped at the data that is there.
+        let meta = build_fixed_meta(&[5, i32::MIN], 8);
+        let data = [0u8; 16];
+        let fd = FixedData::parse_with_meta(&meta, &data, 0);
+        assert_eq!(fd.byte_array(0).map(<[u8]>::len), Some(11));
+        assert_eq!(fd.byte_array(1), None);
     }
 }

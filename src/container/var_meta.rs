@@ -32,9 +32,13 @@ impl VarMeta {
             return Err(corrupt(format!("bad VarMeta magic number: {magic:#x}")));
         }
 
-        let item_count = get_int(data, 8) as usize;
+        // Read no more entries than the block holds; a negative count is
+        // treated as "all of them".
         let available = (data.len() - 24) / 12;
-        let mut entries = Vec::with_capacity(item_count.min(available));
+        let item_count = usize::try_from(get_int(data, 8))
+            .unwrap_or(available)
+            .min(available);
+        let mut entries = Vec::with_capacity(item_count);
 
         let mut pos = 24usize;
         for _ in 0..item_count {
@@ -196,5 +200,15 @@ mod tests {
         let vm = VarMeta::parse(&sample_bytes()).unwrap();
         assert!(vm.contains_unique_id(42));
         assert!(!vm.contains_unique_id(999));
+    }
+
+    #[test]
+    fn item_count_is_bounded_by_the_block() {
+        for count in [-1, i32::MIN, i32::MAX] {
+            let mut data = sample_bytes();
+            data[8..12].copy_from_slice(&le32(count));
+            let vm = VarMeta::parse(&data).unwrap();
+            assert_eq!(vm.offset(42, 14), Some(100), "count {count}");
+        }
     }
 }

@@ -975,7 +975,7 @@ fn read_tasks(
     ]
     .iter()
     .filter(|(block, _)| *block == 0)
-    .map(|(_, off)| off + 8)
+    .map(|(_, off)| off.saturating_add(8))
     .max()
     .unwrap_or(64);
 
@@ -1060,12 +1060,7 @@ fn read_tasks(
             get_timestamp(pick(data, data2, sched_finish_block), sched_finish_off);
         let block1_start = get_timestamp(pick(data, data2, start_block), start_off);
         let block1_finish = get_timestamp(pick(data, data2, finish_block), finish_off);
-        let manual_duration_field = pick(data, data2, manual_dur_block);
-        let manual_duration_raw = if manual_duration_field.len() >= manual_dur_off + 4 {
-            get_int(manual_duration_field, manual_dur_off)
-        } else {
-            0
-        };
+        let manual_duration_raw = get_int(pick(data, data2, manual_dur_block), manual_dur_off);
         let manual_duration = duration_from_raw(manual_duration_raw as f64, duration_units);
 
         let start = if block1_start.is_none()
@@ -1593,7 +1588,7 @@ fn read_resources(
     ]
     .iter()
     .filter(|(block, _)| *block == 0)
-    .map(|(_, off)| off + 8)
+    .map(|(_, off)| off.saturating_add(8))
     .max()
     .unwrap_or(48);
 

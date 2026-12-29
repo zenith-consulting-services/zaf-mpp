@@ -38,20 +38,13 @@ impl<'a> Var2Data<'a> {
     }
 
     fn bytes_at_offset(&self, offset: Option<i32>) -> Option<&'a [u8]> {
-        let item_offset = offset?;
-        if item_offset < 0 {
+        let item_offset = usize::try_from(offset?).ok()?;
+        let start = item_offset.checked_add(4)?;
+        if start > self.data.len() {
             return None;
         }
-        let item_offset = item_offset as usize;
-        if item_offset + 4 > self.data.len() {
-            return None;
-        }
-        let size = get_int(self.data, item_offset);
-        if size < 0 {
-            return None;
-        }
-        let start = item_offset + 4;
-        let end = start + size as usize;
+        let size = usize::try_from(get_int(self.data, item_offset)).ok()?;
+        let end = start.checked_add(size)?;
         self.data.get(start..end)
     }
 

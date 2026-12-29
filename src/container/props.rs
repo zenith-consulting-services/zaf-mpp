@@ -32,7 +32,8 @@ impl Props {
             return Props { data, index };
         }
 
-        let header_count = get_short(&data, 12) as usize;
+        // Unsigned, as in MPXJ.
+        let header_count = (get_short(&data, 12) & 0xFFFF) as usize;
         let mut found_count = 0usize;
         let mut pos = 16usize;
 

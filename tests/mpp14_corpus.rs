@@ -223,6 +223,89 @@ fn mpp14_resource_basic_fields() {
     assert!(project.resource_by_unique_id(-9999).is_none());
 }
 
+/// Task and resource names of each assignment, in file order.
+fn assignment_names(project: &zaf_mpp::model::Project) -> Vec<(String, String)> {
+    project
+        .assignments
+        .iter()
+        .map(|a| {
+            let task = project
+                .task_by_unique_id(a.task_unique_id)
+                .and_then(|t| t.name.clone())
+                .unwrap_or_default();
+            let resource = project
+                .resources
+                .iter()
+                .find(|r| Some(r.unique_id) == a.resource_unique_id)
+                .and_then(|r| r.name.clone())
+                .unwrap_or_default();
+            (task, resource)
+        })
+        .collect()
+}
+
+/// Ported from `DeletedAssignmentTest.testSourceForge248`
+/// (src/test/java/org/mpxj/junit/assignment/DeletedAssignmentTest.java).
+#[test]
+fn mpp14_deleted_assignments_sf248() {
+    let Some(path) = corpus_file("assignment/assignment-deletion/sf248.mpp") else {
+        return;
+    };
+    let project = zaf_mpp::read_mpp(&path).expect("parse sf248.mpp");
+    let names = assignment_names(&project);
+    let expected = [("Task2", "Vijay"), ("Task1", "Anil")];
+    assert_eq!(names, expected.map(|(t, r)| (t.to_string(), r.to_string())));
+}
+
+/// Ported from `DeletedAssignmentTest.testDeletedResourceAssignments`,
+/// restricted to the MPP14 files.
+#[test]
+fn mpp14_deleted_resource_assignments() {
+    for name in [
+        "deleted-resource-assignments-mpp14-project2010.mpp",
+        "deleted-resource-assignments-mpp14-project2013.mpp",
+    ] {
+        let Some(path) = corpus_file(&format!("assignment/assignment-deletion/{name}")) else {
+            return;
+        };
+        let project = zaf_mpp::read_mpp(&path).expect("parse deleted assignments file");
+        let expected: Vec<(String, String)> = [1, 3, 5, 7, 9]
+            .iter()
+            .map(|n| ("Task 1".to_string(), format!("Resource {n}")))
+            .collect();
+        assert_eq!(assignment_names(&project), expected, "{name}");
+    }
+}
+
+/// Ported from `AssignmentAssignmentsTest.testAssignments` (assignment
+/// counts only), restricted to the MPP14 files.
+#[test]
+fn mpp14_one_assignment_per_task() {
+    for version in ["2010", "2013", "2016", "2019"] {
+        let name = format!(
+            "generated/assignment-assignments/assignment-assignments-project{version}-mpp14.mpp"
+        );
+        let Some(path) = corpus_file(&name) else {
+            return;
+        };
+        let project = zaf_mpp::read_mpp(&path).expect("parse assignments file");
+        for id in [1, 2] {
+            let task = project
+                .tasks
+                .iter()
+                .find(|t| t.id == id)
+                .expect("task by id");
+            assert_eq!(task.name.as_deref(), Some(format!("Task {id}").as_str()));
+            let count = project
+                .assignments
+                .iter()
+                .filter(|a| a.task_unique_id == task.unique_id)
+                .count();
+            assert_eq!(count, 1, "{name} task {id}");
+        }
+    }
+}
+
 /// Truncated/corrupted files must produce a typed error, never a panic.
 #[test]
 fn corrupted_variants_never_panic() {

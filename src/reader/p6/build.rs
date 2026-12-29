@@ -101,13 +101,17 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
         children.sort_by_key(|w| (w.seq_num.unwrap_or(i32::MAX), w.wbs_id));
     }
 
-    // Activities of the chosen project, grouped by parent WBS.
+    // Activities of the chosen project, grouped by parent WBS. Activity IDs
+    // that collide with WBS IDs are remapped here, in file order like MPXJ,
+    // and the mapping is kept for predecessor / assignment foreign keys.
+    let mut activity_uid: HashMap<i32, i32> = HashMap::new();
     let mut activity_children: HashMap<i32, Vec<&P6Activity>> = HashMap::new();
     let mut orphan_activities: Vec<&P6Activity> = Vec::new();
     for a in &data.activities {
         if proj_id.is_some() && a.proj_id != proj_id && a.proj_id.is_some() {
             continue;
         }
+        activity_uid.insert(a.task_id, clash.add(a.task_id));
         match a.wbs_id.filter(|w| wbs_ids.contains(w)) {
             Some(wbs_id) => activity_children.entry(wbs_id).or_default().push(a),
             None => orphan_activities.push(a),
@@ -127,18 +131,6 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
         children.sort_by(activity_order);
     }
     orphan_activities.sort_by(activity_order);
-
-    // Remap any activity IDs that collide with WBS IDs, and remember the
-    // mapping for predecessor / assignment foreign keys.
-    let mut activity_uid: HashMap<i32, i32> = HashMap::new();
-    for children in activity_children.values() {
-        for a in children {
-            activity_uid.insert(a.task_id, clash.add(a.task_id));
-        }
-    }
-    for a in &orphan_activities {
-        activity_uid.insert(a.task_id, clash.add(a.task_id));
-    }
 
     // Longest-path projects mark criticality with the driving-path flag.
     // MPXJ forces `critical` to false here (it has no per-task longest

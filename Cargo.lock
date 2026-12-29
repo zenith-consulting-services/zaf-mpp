@@ -422,7 +422,7 @@ dependencies = [
 
 [[package]]
 name = "zaf_mpp"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "cfb",
  "divan",

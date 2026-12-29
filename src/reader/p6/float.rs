@@ -32,6 +32,11 @@
 //!   for a missing late date, but gives 0 for a free float it has no dates
 //!   for, and for any float with no calendar at all. The same goes for a
 //!   calendar whose week has working periods but no time in any of them.
+//! - Lag is always taken off working time. MPXJ counts it back from
+//!   midnight when the successor's date is exactly 00:00 and work on the day
+//!   before ends earlier. On a day of 08:00-17:00, a finish-to-start lag
+//!   of 2.5 hours then stays inside the night, so the free float in MPXJ is
+//!   2.5 hours more than here.
 
 use std::collections::HashMap;
 

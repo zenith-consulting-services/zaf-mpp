@@ -23,7 +23,7 @@
 //! and custom fields, hyperlinks, recurring tasks, subprojects, and outline
 //! codes are intentionally not ported (out of scope, see README).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use super::field_map::{
     FieldMap, ASSIGNMENT_FIELD_MAP, ASSIGNMENT_FIELD_MAP2, RESOURCE_FIELD_MAP, RESOURCE_FIELD_MAP2,
@@ -40,6 +40,7 @@ use crate::model::{
     Assignment, Baseline, Calendar, CalendarException, ConstraintType, DayHours, Project,
     ProjectProperties, Relation, RelationType, Resource, ResourceType, Task, TaskMode, TimeRange,
 };
+use crate::reader::depth::{charge_wbs_text, MAX_OUTLINE_DEPTH};
 use crate::util::{
     duration_from_raw, get_date, get_double, get_duration_millis, get_duration_time_units,
     get_guid, get_int, get_short, get_time_seconds, get_timestamp, get_unicode_string, MppDuration,
@@ -105,7 +106,7 @@ pub fn read(
     )?;
     read_relations(container, &mut tasks, app_version)?;
     link_hierarchy(&mut tasks);
-    generate_auto_wbs(&mut tasks);
+    generate_auto_wbs(&mut tasks)?;
 
     let resources = read_resources(
         container,
@@ -113,7 +114,7 @@ pub fn read(
         app_version,
         &resource_calendar_map,
     )?;
-    let assignments = read_assignments(container, &project_props)?;
+    let assignments = read_assignments(container, &project_props, &tasks, &resources)?;
 
     Ok(Project {
         properties,
@@ -1310,8 +1311,10 @@ fn link_hierarchy(tasks: &mut [Task]) {
 /// WBS — and only keeps an explicit value when one was actually read.
 /// `tasks` must already be in creation/display order (sorted by `id`, as
 /// `link_hierarchy` above leaves them) since child counters are position
-/// counts, not a function of the tree shape alone.
-fn generate_auto_wbs(tasks: &mut [Task]) {
+/// counts, not a function of the tree shape alone. A hierarchy deeper than
+/// [`MAX_OUTLINE_DEPTH`], or generated codes past
+/// [`crate::MAX_WBS_TEXT_BYTES`] in total, is refused.
+fn generate_auto_wbs(tasks: &mut [Task]) -> MppResult<()> {
     // Child counters keyed by parent unique ID, with -1 for top-level
     // tasks (so a parent ID of -1 shares the top-level counter, as it
     // did when this was a map keyed the same way).
@@ -1333,40 +1336,78 @@ fn generate_auto_wbs(tasks: &mut [Task]) {
         .collect();
     crate::util::sort_dedup_keep_last(&mut positions, |e| e.0);
 
+    // Depth of each task's WBS code: the project summary task is 0, a task
+    // under a visible parent one more than that parent, any other task 1.
+    let mut depths = vec![0usize; tasks.len()];
+    // Total length of the WBS codes generated so far.
+    let mut wbs_text = 0usize;
+
     for i in 0..tasks.len() {
         let task = &tasks[i];
-        let auto_wbs = if task.unique_id == 0 {
-            "0".to_string()
+        let visible_parent = task.parent_task_unique_id.and_then(|parent_uid| {
+            positions
+                .binary_search_by_key(&parent_uid, |e| e.0)
+                .ok()
+                .map(|j| positions[j].1)
+                .filter(|&p| p < i)
+        });
+        depths[i] = match (task.unique_id, visible_parent) {
+            (0, _) => 0,
+            (_, Some(p)) => depths[p] + 1,
+            (_, None) => 1,
+        };
+        if depths[i] > MAX_OUTLINE_DEPTH {
+            return Err(MppError::NestingTooDeep {
+                context: "MPP task hierarchy",
+                limit: MAX_OUTLINE_DEPTH,
+            });
+        }
+        // Sibling position (none for the project summary task), counted
+        // for every task, including those with an explicit WBS.
+        let count = if task.unique_id == 0 {
+            None
         } else {
             let key = task.parent_task_unique_id.unwrap_or(TOP_LEVEL);
             let slot = counter_keys
                 .binary_search(&key)
                 .expect("every key collected");
             counts[slot] += 1;
-            let count = counts[slot];
-            match task.parent_task_unique_id {
-                None => count.to_string(),
-                Some(parent_uid) => {
-                    let parent_wbs = positions
-                        .binary_search_by_key(&parent_uid, |e| e.0)
-                        .ok()
-                        .map(|j| positions[j].1)
-                        .filter(|&p| p < i)
-                        .and_then(|p| tasks[p].wbs.as_deref())
-                        .unwrap_or("");
-                    if parent_wbs == "0" {
-                        count.to_string()
-                    } else {
-                        format!("{parent_wbs}.{count}")
-                    }
-                }
+            Some(counts[slot].to_string())
+        };
+        if task.wbs.is_some() {
+            continue;
+        }
+        // The parent code this one extends, if any.
+        let prefix = match (&count, task.parent_task_unique_id) {
+            (Some(_), Some(_)) => {
+                let parent_wbs = visible_parent
+                    .and_then(|p| tasks[p].wbs.as_deref())
+                    .unwrap_or("");
+                (parent_wbs != "0").then_some(parent_wbs)
+            }
+            _ => None,
+        };
+        let auto_wbs = match (count, prefix) {
+            (None, _) => {
+                charge_wbs_text(&mut wbs_text, 1, "WBS codes")?;
+                "0".to_string()
+            }
+            (Some(count), None) => {
+                charge_wbs_text(&mut wbs_text, count.len(), "WBS codes")?;
+                count
+            }
+            (Some(count), Some(parent_wbs)) => {
+                charge_wbs_text(
+                    &mut wbs_text,
+                    parent_wbs.len() + 1 + count.len(),
+                    "WBS codes",
+                )?;
+                format!("{parent_wbs}.{count}")
             }
         };
-        let task = &mut tasks[i];
-        if task.wbs.is_none() {
-            task.wbs = Some(auto_wbs);
-        }
+        tasks[i].wbs = Some(auto_wbs);
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------
@@ -1647,6 +1688,8 @@ mod assignment_field {
 fn read_assignments(
     container: &mut SliceContainer<'_>,
     project_props: &Props,
+    tasks: &[Task],
+    resources: &[Resource],
 ) -> MppResult<Vec<Assignment>> {
     let dir = format!("{PROJECT_DIR}/TBkndAssn");
     if !container.storage_exists(&dir) {
@@ -1672,18 +1715,25 @@ fn read_assignments(
     let (_, cost_off) = field_map.fixed(assignment_field::COST, 0, 86);
     let (_, actual_cost_off) = field_map.fixed(assignment_field::ACTUAL_COST, 0, 94);
 
+    let fixed_meta_bytes = container.stream(&format!("{dir}/FixedMeta"))?;
+    let fixed_meta = FixedMeta::parse(&fixed_meta_bytes, 34)?;
     let fixed_data_bytes = container.stream(&format!("{dir}/FixedData"))?;
     let fixed_data = FixedData::parse_fixed_size(&fixed_data_bytes, 110);
 
-    let mut assignments = Vec::new();
-    for i in 0..fixed_data.item_count() {
-        let Some(data) = fixed_data.byte_array(i) else {
-            continue;
-        };
-        if data.len() < 110 {
-            continue;
-        }
+    let task_uids: HashSet<i32> = tasks.iter().map(|t| t.unique_id).collect();
+    let resource_uids: HashSet<i32> = resources.iter().map(|r| r.unique_id).collect();
 
+    let records = assignment_records(
+        &fixed_meta,
+        &fixed_data,
+        task_uid_off,
+        resource_uid_off,
+        &task_uids,
+        &resource_uids,
+    );
+
+    let mut assignments = Vec::with_capacity(records.len());
+    for data in records {
         let unique_id = get_int(data, uid_off);
         let task_unique_id = get_int(data, task_uid_off);
         let resource_unique_id = {
@@ -1710,6 +1760,65 @@ fn read_assignments(
     }
 
     Ok(assignments)
+}
+
+/// The assignment records to read, in FixedMeta order. Ported from
+/// `ResourceAssignmentFactory.process` (MPXJ at d77ad47, lines 100 to 147)
+/// by Jon Iles, LGPL-2.1-or-later: records are reached through FixedMeta,
+/// looping over the item count in the block header, and a record is
+/// skipped, in this order, when:
+///
+/// - its FixedMeta byte 0 is non-zero (a deleted record, line 103);
+/// - its task unique ID is not among the tasks read (line 136);
+/// - its task already has an assignment for the same resource (line 142,
+///   `Task.getExistingResourceAssignment`), so the first one is kept. A
+///   resource unique ID that names no resource read counts as no resource,
+///   as in MPXJ, so a task keeps at most one such assignment.
+///
+/// MPXJ also skips a record with no var data at that commit; upstream
+/// later disabled that check for MPP14 (780f94fd3), so it is not applied
+/// here.
+fn assignment_records<'a>(
+    fixed_meta: &FixedMeta,
+    fixed_data: &FixedData<'a>,
+    task_uid_off: usize,
+    resource_uid_off: usize,
+    task_uids: &HashSet<i32>,
+    resource_uids: &HashSet<i32>,
+) -> Vec<&'a [u8]> {
+    let count = usize::try_from(fixed_meta.reported_item_count)
+        .unwrap_or(0)
+        .min(fixed_meta.adjusted_item_count());
+    let mut seen: HashSet<(i32, Option<i32>)> = HashSet::new();
+    let mut records = Vec::new();
+    for i in 0..count {
+        let Some(meta) = fixed_meta.byte_array(i) else {
+            continue;
+        };
+        if meta.len() < 8 || meta[0] != 0 {
+            continue;
+        }
+        let Some(index) = fixed_data.index_from_offset(get_int(meta, 4)) else {
+            continue;
+        };
+        let Some(data) = fixed_data.byte_array(index) else {
+            continue;
+        };
+        if data.len() < 110 {
+            continue;
+        }
+
+        let task_unique_id = get_int(data, task_uid_off);
+        if !task_uids.contains(&task_unique_id) {
+            continue;
+        }
+        let resource = Some(get_int(data, resource_uid_off)).filter(|r| resource_uids.contains(r));
+        if !seen.insert((task_unique_id, resource)) {
+            continue;
+        }
+        records.push(data);
+    }
+    records
 }
 
 #[cfg(test)]
@@ -1850,5 +1959,174 @@ mod tests {
             &bit_flags,
         );
         assert_eq!(flags, (true, TaskMode::ManuallyScheduled));
+    }
+
+    /// A parent chain `len` tasks deep under the project summary task.
+    fn task_chain(len: usize) -> Vec<Task> {
+        let mut tasks = vec![crate::reader::p6::blank_task(0)];
+        for i in 1..=len as i32 {
+            let mut task = crate::reader::p6::blank_task(i);
+            task.parent_task_unique_id = Some(i - 1);
+            tasks.push(task);
+        }
+        tasks
+    }
+
+    #[test]
+    fn auto_wbs_accepts_a_hierarchy_at_the_outline_limit() {
+        let mut tasks = task_chain(MAX_OUTLINE_DEPTH);
+        generate_auto_wbs(&mut tasks).expect("at the limit");
+        let deepest = tasks.last().and_then(|t| t.wbs.as_deref()).expect("wbs");
+        assert_eq!(deepest.split('.').count(), MAX_OUTLINE_DEPTH);
+        let total: usize = tasks
+            .iter()
+            .filter_map(|t| t.wbs.as_ref())
+            .map(String::len)
+            .sum();
+        assert!(total < 2 * MAX_OUTLINE_DEPTH * MAX_OUTLINE_DEPTH, "{total}");
+    }
+
+    #[test]
+    fn auto_wbs_refuses_a_hierarchy_over_the_outline_limit() {
+        let mut tasks = task_chain(MAX_OUTLINE_DEPTH + 1);
+        let err = generate_auto_wbs(&mut tasks).expect_err("over the limit");
+        assert_eq!(err.kind(), "nesting_too_deep");
+    }
+
+    /// A parent with an explicit WBS code `len` bytes long and `children`
+    /// tasks under it, which are numbered from that code.
+    fn long_code_family(len: usize, children: usize) -> Vec<Task> {
+        let mut parent = crate::reader::p6::blank_task(1);
+        parent.wbs = Some("w".repeat(len));
+        let mut tasks = vec![crate::reader::p6::blank_task(0), parent];
+        for i in 0..children as i32 {
+            let mut task = crate::reader::p6::blank_task(2 + i);
+            task.parent_task_unique_id = Some(1);
+            tasks.push(task);
+        }
+        tasks
+    }
+
+    #[test]
+    fn auto_wbs_text_budget_edges() {
+        const LEN: usize = 64 * 1024;
+        // Generated codes: "0" for the summary task, then the parent's code,
+        // a dot and the child's number for each child.
+        let mut total = 1;
+        let mut fit = 0;
+        while total + LEN + 1 + (fit + 1).to_string().len() <= crate::MAX_WBS_TEXT_BYTES {
+            fit += 1;
+            total += LEN + 1 + fit.to_string().len();
+        }
+        let mut tasks = long_code_family(LEN, fit);
+        generate_auto_wbs(&mut tasks).expect("within the budget");
+        drop(tasks);
+        let mut tasks = long_code_family(LEN, fit + 1);
+        let err = generate_auto_wbs(&mut tasks).expect_err("over the budget");
+        assert_eq!(err.kind(), "output_too_large");
+    }
+
+    /// A 110 byte assignment record with the default field offsets: unique
+    /// ID at 0, task unique ID at 4, resource unique ID at 8.
+    fn assignment_record(unique_id: i32, task: i32, resource: i32) -> Vec<u8> {
+        let mut data = vec![0u8; 110];
+        data[0..4].copy_from_slice(&unique_id.to_le_bytes());
+        data[4..8].copy_from_slice(&task.to_le_bytes());
+        data[8..12].copy_from_slice(&resource.to_le_bytes());
+        data
+    }
+
+    /// Unique IDs of the records `assignment_records` keeps, for records
+    /// laid out one per FixedMeta slot with the given slot flags.
+    fn kept_assignments(records: &[(i32, Vec<u8>)]) -> Vec<i32> {
+        let slots: Vec<Slot> = records
+            .iter()
+            .enumerate()
+            .map(|(i, (flags, _))| slot(*flags, (i * 110) as i32))
+            .collect();
+        let meta = FixedMeta::parse(&meta_bytes(34, &slots), 34).unwrap();
+        let bytes: Vec<u8> = records.iter().flat_map(|(_, d)| d.clone()).collect();
+        let data = FixedData::parse_fixed_size(&bytes, 110);
+        let tasks: HashSet<i32> = [1, 2].into();
+        let resources: HashSet<i32> = [10, 20].into();
+        assignment_records(&meta, &data, 4, 8, &tasks, &resources)
+            .into_iter()
+            .map(|d| get_int(d, 0))
+            .collect()
+    }
+
+    #[test]
+    fn assignment_with_deleted_meta_flag_is_skipped() {
+        let kept = kept_assignments(&[
+            (0, assignment_record(1, 1, 10)),
+            (2, assignment_record(2, 2, 10)),
+            (0, assignment_record(3, 2, 20)),
+        ]);
+        assert_eq!(kept, vec![1, 3]);
+    }
+
+    #[test]
+    fn assignment_for_missing_task_is_skipped() {
+        let kept = kept_assignments(&[
+            (0, assignment_record(1, 1, 10)),
+            (0, assignment_record(2, 99, 10)),
+            (0, assignment_record(3, 2, 10)),
+        ]);
+        assert_eq!(kept, vec![1, 3]);
+    }
+
+    #[test]
+    fn repeated_task_and_resource_pair_keeps_first() {
+        let kept = kept_assignments(&[
+            (0, assignment_record(1, 1, 10)),
+            (0, assignment_record(2, 1, 20)),
+            (0, assignment_record(3, 1, 10)),
+            (0, assignment_record(4, 2, 10)),
+        ]);
+        assert_eq!(kept, vec![1, 2, 4]);
+    }
+
+    #[test]
+    fn unknown_resources_count_as_one_resource_per_task() {
+        // -65535 is the "no resource" value; 30 names no resource read.
+        let kept = kept_assignments(&[
+            (0, assignment_record(1, 1, -65535)),
+            (0, assignment_record(2, 1, 30)),
+            (0, assignment_record(3, 2, 30)),
+        ]);
+        assert_eq!(kept, vec![1, 3]);
+    }
+
+    #[test]
+    fn assignment_records_stop_at_meta_header_count() {
+        let records = [
+            (0, assignment_record(1, 1, 10)),
+            (0, assignment_record(2, 2, 10)),
+        ];
+        let slots: Vec<Slot> = (0..2).map(|i| slot(0, i * 110)).collect();
+        let mut meta = meta_bytes(34, &slots);
+        meta[8..12].copy_from_slice(&1i32.to_le_bytes());
+        let meta = FixedMeta::parse(&meta, 34).unwrap();
+        let bytes: Vec<u8> = records.iter().flat_map(|(_, d)| d.clone()).collect();
+        let data = FixedData::parse_fixed_size(&bytes, 110);
+        let kept = assignment_records(&meta, &data, 4, 8, &[1, 2].into(), &[10].into());
+        assert_eq!(kept.len(), 1);
+        assert_eq!(get_int(kept[0], 0), 1);
+    }
+
+    #[test]
+    fn assignment_records_follow_meta_offsets() {
+        // Slot 0 points at the second record, slot 1 at the first, and
+        // slot 2 at an offset that names no record.
+        let records = [assignment_record(1, 1, 10), assignment_record(2, 2, 10)];
+        let slots = [slot(0, 110), slot(0, 0), slot(0, 55)];
+        let meta = FixedMeta::parse(&meta_bytes(34, &slots), 34).unwrap();
+        let bytes: Vec<u8> = records.concat();
+        let data = FixedData::parse_fixed_size(&bytes, 110);
+        let kept: Vec<i32> = assignment_records(&meta, &data, 4, 8, &[1, 2].into(), &[10].into())
+            .into_iter()
+            .map(|d| get_int(d, 0))
+            .collect();
+        assert_eq!(kept, vec![2, 1]);
     }
 }

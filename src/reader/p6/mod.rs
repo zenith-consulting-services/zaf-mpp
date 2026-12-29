@@ -25,6 +25,8 @@ pub(crate) mod xer;
 
 mod build;
 
+#[cfg(test)]
+pub(crate) use build::blank_task;
 pub(crate) use build::build_project;
 
 use crate::model::{ConstraintType, RelationType, ResourceType};
@@ -368,7 +370,16 @@ pub(crate) fn parse_datetime(text: &str) -> Option<MppDateTime> {
     })
 }
 
-/// Parse a `YYYY-M-D` date.
+/// Years a P6 date may fall in. A date outside them is treated as missing,
+/// like any other unreadable date.
+pub(crate) const YEAR_RANGE: std::ops::RangeInclusive<i32> = 1000..=9999;
+
+/// Whether `date` falls in [`YEAR_RANGE`].
+pub(crate) fn date_in_range(date: MppDate) -> bool {
+    YEAR_RANGE.contains(&date.year)
+}
+
+/// Parse a `YYYY-M-D` date. `None` if malformed or outside [`YEAR_RANGE`].
 pub(crate) fn parse_date(text: &str) -> Option<MppDate> {
     let mut parts = text.trim().split('-');
     let year: i32 = parts.next()?.parse().ok()?;
@@ -377,7 +388,8 @@ pub(crate) fn parse_date(text: &str) -> Option<MppDate> {
     if parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return None;
     }
-    Some(MppDate::new(year, month, day))
+    let date = MppDate::new(year, month, day);
+    date_in_range(date).then_some(date)
 }
 
 /// Parse `HH:MM`, `HH.MM`, `HH:MM:SS` into seconds since midnight.

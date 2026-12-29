@@ -19,6 +19,8 @@ const wasmPath = process.argv[2] ?? path.join(root, "target/wasm/zaf_mpp.wasm");
 const fixtureDir = path.join(root, "tests/data/mpxj/junit/data");
 const cargoToml = await readFile(path.join(root, "Cargo.toml"), "utf8");
 const crateVersion = cargoToml.match(/^version = "([^"]+)"/m)[1];
+const depthSource = await readFile(path.join(root, "src/reader/depth.rs"), "utf8");
+const maxNestingDepth = Number(depthSource.match(/MAX_NESTING_DEPTH: usize = (\d+);/)[1]);
 
 const EXPECTED_EXPORTS = [
   "memory",
@@ -71,6 +73,16 @@ assert.equal(zaf.zaf_mpp_alloc(0xffffffff), 0, "impossible alloc is null");
 
 const garbage = parseProject(new Uint8Array(64));
 assert.equal(garbage.error?.kind, "unsupported_version", "error envelope on garbage bytes");
+
+// Input nested past the limit is refused with a typed error, not a trap,
+// and the same instance keeps working (the fixtures below reuse it).
+const encoder = new TextEncoder();
+const over = maxNestingDepth + 1;
+const deepXml = `<APIBusinessObjects>${"<a>".repeat(over - 1)}${"</a>".repeat(over - 1)}</APIBusinessObjects>`;
+assert.equal(parseProject(encoder.encode(deepXml)).error?.kind, "nesting_too_deep", "deep PMXML");
+const deepCalendar = `${"(0||a()(".repeat(over)}${"))".repeat(over)}`;
+const deepXer = `ERMHDR\t19\r\n%T\tCALENDAR\r\n%F\tclndr_id\tclndr_data\r\n%R\t1\t${deepCalendar}\r\n%E\r\n`;
+assert.equal(parseProject(encoder.encode(deepXer)).error?.kind, "nesting_too_deep", "deep XER calendar");
 
 const nullWithLength = zaf.zaf_mpp_parse_project(0, 16) >>> 0;
 assert.equal(JSON.parse(readCString(nullWithLength)).error?.kind, "invalid_argument");

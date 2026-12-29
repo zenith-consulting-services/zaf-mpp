@@ -7,6 +7,7 @@
 //! well enough to report [`crate::MppError::UnsupportedVersion`] with a
 //! human readable name, matching the scope of this crate.
 
+pub(crate) mod depth;
 mod field_map;
 mod mpp14;
 pub(crate) mod p6;

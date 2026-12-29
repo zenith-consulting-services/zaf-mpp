@@ -22,6 +22,8 @@
 
 use std::collections::HashMap;
 
+use crate::reader::depth::MAX_NESTING_DEPTH;
+
 /// One parsed structured-text record: a name, a flat attribute map, and
 /// child records in document order.
 #[derive(Debug, Clone, Default)]
@@ -49,29 +51,43 @@ impl StructuredTextRecord {
 /// `setRaiseExceptionOnParseError(false)`: on malformed input it returns
 /// whatever was successfully parsed up to that point rather than failing,
 /// which is what both MPXJ readers use for `clndr_data`.
-pub(crate) fn parse(text: &str) -> StructuredTextRecord {
+///
+/// The one exception is records nested deeper than
+/// [`MAX_NESTING_DEPTH`], which fail the whole parse with [`TooDeep`].
+pub(crate) fn parse(text: &str) -> Result<StructuredTextRecord, TooDeep> {
     let mut parser = Parser {
         chars: text.chars().collect(),
         pos: 0,
+        depth: 0,
     };
     parser.parse_children_lenient()
 }
 
+/// Records nested deeper than [`MAX_NESTING_DEPTH`].
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct TooDeep;
+
 struct Parser {
     chars: Vec<char>,
     pos: usize,
+    /// Records currently open (the recursion depth of `parse_record`).
+    depth: usize,
 }
 
-/// Internal marker for "ran out of input / structure mismatch"; the public
-/// entry point converts this into a best-effort partial result.
-struct ParseAbort;
+/// Why a record could not be parsed: malformed input (converted by the
+/// public entry point into a best-effort partial result) or nesting past
+/// the limit (which fails the whole parse).
+enum ParseAbort {
+    Malformed,
+    TooDeep,
+}
 
 type ParseResult<T> = std::result::Result<T, ParseAbort>;
 
 impl Parser {
     /// Top level: parse sibling records until input is exhausted or a
     /// structural error occurs, returning a synthetic root that holds them.
-    fn parse_children_lenient(&mut self) -> StructuredTextRecord {
+    fn parse_children_lenient(&mut self) -> Result<StructuredTextRecord, TooDeep> {
         let mut root = StructuredTextRecord::default();
         // MPXJ parses the top level as an anonymous record body: a sequence
         // of `(...)` records terminated by `)` or end of input.
@@ -81,16 +97,27 @@ impl Parser {
                 Ok(')') => break,
                 Ok('(') => match self.parse_record() {
                     Ok(child) => root.children.push(child),
-                    Err(_) => break,
+                    Err(ParseAbort::TooDeep) => return Err(TooDeep),
+                    Err(ParseAbort::Malformed) => break,
                 },
                 Ok(_) => break,
             }
         }
-        root
+        Ok(root)
     }
 
     /// Parse one record; the opening `(` has already been consumed.
     fn parse_record(&mut self) -> ParseResult<StructuredTextRecord> {
+        if self.depth >= MAX_NESTING_DEPTH {
+            return Err(ParseAbort::TooDeep);
+        }
+        self.depth += 1;
+        let record = self.parse_record_body();
+        self.depth -= 1;
+        record
+    }
+
+    fn parse_record_body(&mut self) -> ParseResult<StructuredTextRecord> {
         let mut record = StructuredTextRecord::default();
 
         // Record number: a run of digits.
@@ -101,7 +128,7 @@ impl Parser {
             c = self.read()?;
         }
         if number.is_empty() {
-            return Err(ParseAbort);
+            return Err(ParseAbort::Malformed);
         }
         record.record_number = Some(number);
 
@@ -113,7 +140,7 @@ impl Parser {
             c = self.read()?;
         }
         if bars != 2 {
-            return Err(ParseAbort);
+            return Err(ParseAbort::Malformed);
         }
 
         // Record name up to the attribute list's `(`.
@@ -149,7 +176,7 @@ impl Parser {
 
         // Child records: `(` then zero or more records then `)`.
         if self.skip_ws_and_read()? != '(' {
-            return Err(ParseAbort);
+            return Err(ParseAbort::Malformed);
         }
         loop {
             let c = self.skip_ws_and_read()?;
@@ -161,19 +188,23 @@ impl Parser {
             record.children.push(self.parse_record()?);
         }
         if self.skip_ws_and_read()? != ')' {
-            return Err(ParseAbort);
+            return Err(ParseAbort::Malformed);
         }
 
         // Closing `)` of the record itself.
         if self.skip_ws_and_read()? != ')' {
-            return Err(ParseAbort);
+            return Err(ParseAbort::Malformed);
         }
 
         Ok(record)
     }
 
     fn read(&mut self) -> ParseResult<char> {
-        let c = self.chars.get(self.pos).copied().ok_or(ParseAbort)?;
+        let c = self
+            .chars
+            .get(self.pos)
+            .copied()
+            .ok_or(ParseAbort::Malformed)?;
         self.pos += 1;
         Ok(c)
     }
@@ -209,7 +240,7 @@ mod tests {
 
     #[test]
     fn parses_nested_calendar_structure() {
-        let root = parse(SAMPLE);
+        let root = parse(SAMPLE).unwrap();
         let cal = root.child("CalendarData").expect("CalendarData");
         let days = cal.child("DaysOfWeek").expect("DaysOfWeek");
         assert_eq!(days.children.len(), 2);
@@ -235,7 +266,7 @@ mod tests {
 
     #[test]
     fn empty_input_yields_empty_root() {
-        let root = parse("");
+        let root = parse("").unwrap();
         assert!(root.children.is_empty());
     }
 
@@ -243,14 +274,14 @@ mod tests {
     fn malformed_input_returns_partial_result() {
         // Second record is truncated mid-attributes: the first record must
         // still be returned, matching MPXJ's lenient mode.
-        let root = parse("(0||First()())(0||Second(a|b");
+        let root = parse("(0||First()())(0||Second(a|b").unwrap();
         assert_eq!(root.children.len(), 1);
         assert_eq!(root.children[0].record_name.as_deref(), Some("First"));
     }
 
     #[test]
     fn whitespace_between_records_is_ignored() {
-        let root = parse("(0||A()(\n  (0||B()())\r\n))");
+        let root = parse("(0||A()(\n  (0||B()())\r\n))").unwrap();
         let a = root.child("A").expect("A");
         assert_eq!(a.children.len(), 1);
         assert_eq!(a.children[0].record_name.as_deref(), Some("B"));
@@ -258,7 +289,7 @@ mod tests {
 
     #[test]
     fn attributes_with_empty_values_parse() {
-        let root = parse("(0||R(a||b|2)())");
+        let root = parse("(0||R(a||b|2)())").unwrap();
         let r = root.child("R").expect("R");
         assert_eq!(r.attribute("a"), Some(""));
         assert_eq!(r.attribute("b"), Some("2"));

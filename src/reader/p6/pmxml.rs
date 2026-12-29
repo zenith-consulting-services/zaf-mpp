@@ -13,6 +13,7 @@ use roxmltree::Node;
 use super::*;
 use crate::error::{MppError, MppResult};
 use crate::model::Project;
+use crate::reader::depth::{xml_nesting_depth, MAX_NESTING_DEPTH};
 
 /// Read and parse a PMXML file already loaded into memory.
 pub(crate) fn read_pmxml_bytes(bytes: &[u8]) -> MppResult<Project> {
@@ -21,6 +22,13 @@ pub(crate) fn read_pmxml_bytes(bytes: &[u8]) -> MppResult<Project> {
 
 fn parse(bytes: &[u8]) -> MppResult<P6Data> {
     let text = String::from_utf8_lossy(bytes);
+    // roxmltree has no depth option: refuse too-deep documents first.
+    if xml_nesting_depth(&text, MAX_NESTING_DEPTH) > MAX_NESTING_DEPTH {
+        return Err(MppError::NestingTooDeep {
+            context: "PMXML",
+            limit: MAX_NESTING_DEPTH,
+        });
+    }
     let doc = roxmltree::Document::parse(&text).map_err(|e| MppError::UnsupportedVersion {
         detected: format!("not a PMXML file ({e})"),
     })?;
@@ -80,6 +88,10 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
             max_qty_per_hr: child_f64(resource, "MaxUnitsPerTime"),
         });
     }
+    // One rate per resource: the entry with the latest effective date, ties
+    // (such as one row per shift period) going to the row later in the
+    // file. See the matching comment in `xer.rs` for why this differs from
+    // MPXJ's "entry in force when read".
     let mut latest_rate = LatestRates::new();
     for rate in children(root, "ResourceRate") {
         let Some(rsrc_id) = child_i32(rate, "ResourceObjectId") else {
@@ -618,5 +630,62 @@ mod tests {
         let guid = parse_guid(Some("{01020304-0506-0708-090A-0B0C0D0E0F10}")).unwrap();
         assert_eq!(guid[0], 0x01);
         assert_eq!(guid[15], 0x10);
+    }
+
+    /// The sample with its ResourceRate element replaced by `rows`, each
+    /// `(effective_date, shift_period_object_id, price_per_unit,
+    /// max_units_per_time)`; an empty shift period omits the element.
+    fn sample_with_rates(rows: &[(&str, &str, &str, &str)]) -> String {
+        let xml = sample_pmxml();
+        let start = xml.find("  <ResourceRate>").expect("rate start");
+        let end_tag = "</ResourceRate>\n";
+        let end = xml.find(end_tag).expect("rate end") + end_tag.len();
+        let mut rates = String::new();
+        for (i, (effective, shift, price, max)) in rows.iter().enumerate() {
+            let shift = if shift.is_empty() {
+                String::new()
+            } else {
+                format!("<ShiftPeriodObjectId>{shift}</ShiftPeriodObjectId>")
+            };
+            rates.push_str(&format!(
+                "  <ResourceRate><ObjectId>{}</ObjectId>\
+                 <ResourceObjectId>4000</ResourceObjectId>\
+                 <EffectiveDate>{effective}</EffectiveDate>{shift}\
+                 <PricePerUnit>{price}</PricePerUnit>\
+                 <MaxUnitsPerTime>{max}</MaxUnitsPerTime></ResourceRate>\n",
+                4500 + i
+            ));
+        }
+        format!("{}{rates}{}", &xml[..start], &xml[end..])
+    }
+
+    #[test]
+    fn pmxml_shift_period_rates_same_start() {
+        // One resource, two shift periods, same effective date, different
+        // rates. The later element wins: 120. MPXJ's pick follows the hash
+        // order of the shift period IDs; for IDs 1 and 2 it reports 80 (see
+        // the comments in xer.rs).
+        let xml = sample_with_rates(&[
+            ("2023-01-01T00:00:00", "1", "80", "1"),
+            ("2023-01-01T00:00:00", "2", "120", "0.5"),
+        ]);
+        let project = read_pmxml_bytes(xml.as_bytes()).expect("parse");
+        let rsrc = &project.resources[0];
+        assert!((rsrc.standard_rate_per_hour - 120.0).abs() < 1e-9);
+        assert!((rsrc.max_units - 50.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn pmxml_future_dated_rate() {
+        // A rate effective far in the future is reported now: the latest
+        // effective date wins, independent of the date the file is read.
+        let xml = sample_with_rates(&[
+            ("2099-01-01T00:00:00", "", "150", "2"),
+            ("2023-01-01T00:00:00", "", "95.5", "1"),
+        ]);
+        let project = read_pmxml_bytes(xml.as_bytes()).expect("parse");
+        let rsrc = &project.resources[0];
+        assert!((rsrc.standard_rate_per_hour - 150.0).abs() < 1e-9);
+        assert!((rsrc.max_units - 200.0).abs() < 1e-9);
     }
 }

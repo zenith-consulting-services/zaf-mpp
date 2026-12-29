@@ -33,6 +33,28 @@ pub enum MppError {
     /// Low level I/O failure (short read, seek past end, etc).
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+
+    /// The input nests deeper than the reader accepts (see
+    /// [`crate::MAX_NESTING_DEPTH`]). `context` names the format or the
+    /// part of it that was too deep.
+    #[error("nesting too deep in {context} (limit {limit})")]
+    NestingTooDeep {
+        /// Where the nesting was found, e.g. "PMXML".
+        context: &'static str,
+        /// The depth limit that was exceeded.
+        limit: usize,
+    },
+
+    /// Reading the input would produce more output of one kind than the
+    /// reader allows (see [`crate::MAX_WBS_TEXT_BYTES`]). `context` names
+    /// what was too large.
+    #[error("output too large: {context} (limit {limit} bytes)")]
+    OutputTooLarge {
+        /// What was too large, e.g. "WBS codes".
+        context: &'static str,
+        /// The byte limit that was exceeded.
+        limit: usize,
+    },
 }
 
 impl MppError {
@@ -44,6 +66,8 @@ impl MppError {
             MppError::PasswordProtected => "password_protected",
             MppError::Corrupt(_) => "corrupt",
             MppError::Io(_) => "io",
+            MppError::NestingTooDeep { .. } => "nesting_too_deep",
+            MppError::OutputTooLarge { .. } => "output_too_large",
         }
     }
 }
@@ -87,6 +111,22 @@ mod tests {
             MppError::Io(std::io::Error::from(std::io::ErrorKind::UnexpectedEof)).kind(),
             "io"
         );
+        assert_eq!(
+            MppError::NestingTooDeep {
+                context: "PMXML",
+                limit: 128
+            }
+            .kind(),
+            "nesting_too_deep"
+        );
+        assert_eq!(
+            MppError::OutputTooLarge {
+                context: "WBS codes",
+                limit: 64
+            }
+            .kind(),
+            "output_too_large"
+        );
     }
 
     #[test]
@@ -112,6 +152,22 @@ mod tests {
         assert_eq!(
             MppError::Corrupt("short read".to_string()).to_string(),
             "corrupt file: short read"
+        );
+        assert_eq!(
+            MppError::NestingTooDeep {
+                context: "PMXML",
+                limit: 128
+            }
+            .to_string(),
+            "nesting too deep in PMXML (limit 128)"
+        );
+        assert_eq!(
+            MppError::OutputTooLarge {
+                context: "WBS codes",
+                limit: 64
+            }
+            .to_string(),
+            "output too large: WBS codes (limit 64 bytes)"
         );
     }
 

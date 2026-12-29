@@ -16,6 +16,7 @@ use super::structured_text;
 use super::*;
 use crate::error::{corrupt, MppError, MppResult};
 use crate::model::Project;
+use crate::reader::depth::MAX_NESTING_DEPTH;
 
 /// Read and parse an XER file already loaded into memory.
 pub(crate) fn read_xer_bytes(bytes: &[u8]) -> MppResult<Project> {
@@ -266,6 +267,8 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
         }),
     );
 
+    // Calendar data nested past the depth limit fails the whole read.
+    let mut too_deep = false;
     for_each(
         "calendar",
         Box::new(|row| {
@@ -283,11 +286,19 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
                 ..P6Calendar::default()
             };
             if let Some(clndr_data) = row.str("clndr_data") {
-                apply_calendar_data(&mut calendar, clndr_data);
+                if apply_calendar_data(&mut calendar, clndr_data).is_err() {
+                    too_deep = true;
+                }
             }
             data.calendars.push(calendar);
         }),
     );
+    if too_deep {
+        return Err(MppError::NestingTooDeep {
+            context: "XER calendar data",
+            limit: MAX_NESTING_DEPTH,
+        });
+    }
 
     for_each(
         "projwbs",
@@ -390,7 +401,17 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
 
     // Rate tables: P6 defines entries by start date; the entry with the
     // latest start date carries the resource's current rate and max units
-    // (MPXJ keeps the whole table; this model keeps one value).
+    // (MPXJ keeps the whole table; this model keeps one value). Rows that
+    // share the latest start date, such as one row per shift period for a
+    // resource on a shift, go to the row later in the file. Both choices
+    // are deliberate and differ from MPXJ, which reports the entry in force
+    // at the moment the file is read: here a future-dated entry is reported
+    // as soon as it exists, so the same file always gives the same output,
+    // and same-start shift period rows are not resolved by MPXJ's shift
+    // period grouping (MPXJ commit acdc4ce66: a hash map, so the pick
+    // depends on how the period IDs hash), because P6 keeps a
+    // separate rate per shift period and no single value is right for them.
+    // `pmxml.rs` applies the same rule.
     let mut latest_rate = LatestRates::new();
     for_each(
         "rsrcrate",
@@ -491,8 +512,11 @@ fn tokenize(line: &str) -> Vec<String> {
 /// exception tables. Ported from TableContextReader.processCalendar and
 /// friends. Day records are named "1" (Sunday) through "7" (Saturday);
 /// exceptions carry `d` = days since 1899-12-30.
-fn apply_calendar_data(calendar: &mut P6Calendar, clndr_data: &str) {
-    let root = structured_text::parse(clndr_data);
+fn apply_calendar_data(
+    calendar: &mut P6Calendar,
+    clndr_data: &str,
+) -> Result<(), structured_text::TooDeep> {
+    let root = structured_text::parse(clndr_data)?;
     // The root record is CalendarData; tolerate blobs where the day /
     // exception lists are at the top level.
     let base = root.child("CalendarData").unwrap_or(&root);
@@ -528,12 +552,28 @@ fn apply_calendar_data(calendar: &mut P6Calendar, clndr_data: &str) {
             else {
                 continue;
             };
+            let Some(date) = exception_date(days_from_epoch) else {
+                continue;
+            };
             calendar.exceptions.push(P6CalendarException {
-                date: EXCEPTION_EPOCH.plus_days(days_from_epoch),
+                date,
                 ranges: hour_ranges(&exception.children),
             });
         }
     }
+    Ok(())
+}
+
+/// Calendar exception date from its day number, or `None` outside the
+/// supported year range (see [`super::date_in_range`]).
+fn exception_date(days_from_epoch: i64) -> Option<MppDate> {
+    // Rule out day numbers far outside the range before any date
+    // arithmetic.
+    if days_from_epoch.unsigned_abs() > 4_000_000 {
+        return None;
+    }
+    let date = EXCEPTION_EPOCH.plus_days(days_from_epoch);
+    date_in_range(date).then_some(date)
 }
 
 /// Extract (start, end) second-of-day ranges from hour records with `s`
@@ -748,5 +788,55 @@ mod tests {
         let project = read_xer_bytes(s.as_bytes()).expect("parse");
         assert_eq!(project.properties.title.as_deref(), Some("Main Root"));
         assert_eq!(project.tasks.len(), 1);
+    }
+
+    /// The sample with its RSRCRATE table replaced by `rows`, each
+    /// `(start_date, shift_period_id, cost_per_qty, max_qty_per_hr)`.
+    fn sample_with_rates(rows: &[(&str, &str, &str, &str)]) -> String {
+        let original = "%F\trsrcrate_id\trsrc_id\tstart_date\tcost_per_qty\tmax_qty_per_hr\r\n\
+                        %R\t4500\t4000\t2023-01-01 00:00\t95.5\t1\r\n";
+        let mut table = String::from(
+            "%F\trsrcrate_id\trsrc_id\tstart_date\tshift_period_id\tcost_per_qty\tmax_qty_per_hr\r\n",
+        );
+        for (i, (start, shift, rate, max)) in rows.iter().enumerate() {
+            table.push_str(&format!(
+                "%R\t{}\t4000\t{start}\t{shift}\t{rate}\t{max}\r\n",
+                4500 + i
+            ));
+        }
+        let xer = sample_xer();
+        assert!(xer.contains(original));
+        xer.replace(original, &table)
+    }
+
+    #[test]
+    fn xer_shift_period_rates_same_start() {
+        // One resource, two shift periods, same start date, different
+        // rates. The later row wins: 120. MPXJ groups the rows in a hash
+        // map keyed by shift period ID, so its pick follows hash order, not
+        // file or ID order: for IDs 1 and 2 it reports 80 (see the comment
+        // on the rate table).
+        let xer = sample_with_rates(&[
+            ("2023-01-01 00:00", "1", "80", "1"),
+            ("2023-01-01 00:00", "2", "120", "0.5"),
+        ]);
+        let project = read_xer_bytes(xer.as_bytes()).expect("parse");
+        let rsrc = &project.resources[0];
+        assert!((rsrc.standard_rate_per_hour - 120.0).abs() < 1e-9);
+        assert!((rsrc.max_units - 50.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn xer_future_dated_rate() {
+        // A rate starting far in the future is reported now: the latest
+        // start date wins, independent of the date the file is read.
+        let xer = sample_with_rates(&[
+            ("2099-01-01 00:00", "", "150", "2"),
+            ("2023-01-01 00:00", "", "95.5", "1"),
+        ]);
+        let project = read_xer_bytes(xer.as_bytes()).expect("parse");
+        let rsrc = &project.resources[0];
+        assert!((rsrc.standard_rate_per_hour - 150.0).abs() < 1e-9);
+        assert!((rsrc.max_units - 200.0).abs() < 1e-9);
     }
 }

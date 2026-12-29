@@ -68,15 +68,14 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
     };
 
     // ---- WBS hierarchy -------------------------------------------------
-    // P6 separates WBS code parts with one character: the first character
-    // of the project's setting, or "." when it is missing or empty.
-    let wbs_separator: String = project
+    // The project's WBS code separator in full, as MPXJ uses it (P6 allows
+    // two characters), or "." when it is missing or empty. Its length counts
+    // towards the WBS text limit.
+    let wbs_separator = project
         .wbs_code_separator
         .as_deref()
-        .and_then(|s| s.chars().next())
-        .unwrap_or('.')
-        .to_string();
-    let wbs_separator = wbs_separator.as_str();
+        .filter(|s| !s.is_empty())
+        .unwrap_or(".");
 
     let wbs_rows: Vec<&P6Wbs> = data
         .wbs

@@ -277,48 +277,52 @@ fn total_wbs_bytes(project: &Project) -> usize {
 }
 
 #[test]
-fn wbs_separator_is_one_character() {
-    let mut text = xer(WEEKDAYS, &wbs_chain_rows(MAX_OUTLINE_DEPTH), &[]);
-    text = text.replace(
-        "%R\t100\tPRJ\tY\t500\t.",
-        &format!("%R\t100\tPRJ\tY\t500\t{}", ":".repeat(64)),
-    );
-    let project = on_stack(SMALL_STACK, move || read_xer_bytes(text.as_bytes())).expect("XER");
-    let deepest = project
-        .tasks
-        .iter()
-        .max_by_key(|t| t.outline_level)
-        .expect("tasks");
-    assert_eq!(
-        deepest.wbs.as_deref().expect("wbs").split(':').count(),
-        MAX_OUTLINE_DEPTH
-    );
-    assert!(total_wbs_bytes(&project) < 2 * MAX_OUTLINE_DEPTH * MAX_OUTLINE_DEPTH);
+fn wbs_separator_is_kept_in_full() {
+    let xer_with = |separator: &str| {
+        xer(WEEKDAYS, &wbs_chain_rows(2), &[]).replace(
+            "%R\t100\tPRJ\tY\t500\t.",
+            &format!("%R\t100\tPRJ\tY\t500\t{separator}"),
+        )
+    };
+    let pmxml_with = |separator: &str| {
+        pmxml_wbs_chain(2).replace(
+            "<WBSCodeSeparator>.</WBSCodeSeparator>",
+            &format!("<WBSCodeSeparator>{separator}</WBSCodeSeparator>"),
+        )
+    };
+    // An empty separator falls back to ".".
+    for (separator, code) in [
+        ("--", "w--w"),
+        ("-", "w-w"),
+        ("\u{e9}:", "w\u{e9}:w"),
+        ("", "w.w"),
+    ] {
+        let projects = [
+            read_xer_bytes(xer_with(separator).as_bytes()).expect("XER"),
+            read_pmxml_bytes(pmxml_with(separator).as_bytes()).expect("PMXML"),
+        ];
+        for project in projects {
+            let codes: Vec<_> = project.tasks.iter().map(|t| t.wbs.as_deref()).collect();
+            assert!(codes.contains(&Some(code)), "{separator:?}: {codes:?}");
+        }
+    }
+}
 
+#[test]
+fn long_wbs_separator_counts_towards_the_text_limit() {
+    // Each level adds the separator again: 1024 levels of a 1 KiB separator
+    // would take about 512 MiB in total.
+    let separator = ":".repeat(1024);
+    let text = xer(WEEKDAYS, &wbs_chain_rows(MAX_OUTLINE_DEPTH), &[]).replace(
+        "%R\t100\tPRJ\tY\t500\t.",
+        &format!("%R\t100\tPRJ\tY\t500\t{separator}"),
+    );
+    assert_output_too_large(read_xer_bytes(text.as_bytes()));
     let text = pmxml_wbs_chain(MAX_OUTLINE_DEPTH).replace(
         "<WBSCodeSeparator>.</WBSCodeSeparator>",
-        &format!("<WBSCodeSeparator>{}</WBSCodeSeparator>", ":".repeat(64)),
+        &format!("<WBSCodeSeparator>{separator}</WBSCodeSeparator>"),
     );
-    let project = on_stack(SMALL_STACK, move || read_pmxml_bytes(text.as_bytes())).expect("PMXML");
-    let deepest = project
-        .tasks
-        .iter()
-        .max_by_key(|t| t.outline_level)
-        .expect("tasks");
-    assert_eq!(
-        deepest.wbs.as_deref().expect("wbs").split(':').count(),
-        MAX_OUTLINE_DEPTH
-    );
-    assert!(total_wbs_bytes(&project) < 2 * MAX_OUTLINE_DEPTH * MAX_OUTLINE_DEPTH);
-
-    // An empty separator falls back to ".".
-    let text = xer(WEEKDAYS, &wbs_chain_rows(2), &[])
-        .replace("%R\t100\tPRJ\tY\t500\t.", "%R\t100\tPRJ\tY\t500\t");
-    let project = read_xer_bytes(text.as_bytes()).expect("XER");
-    assert!(project
-        .tasks
-        .iter()
-        .any(|t| t.wbs.as_deref() == Some("w.w")));
+    assert_output_too_large(read_pmxml_bytes(text.as_bytes()));
 }
 
 /// Code length per WBS short name in the budget tests, and the number of

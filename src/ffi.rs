@@ -87,9 +87,12 @@
 //!   with the input. That holds for release builds; an unoptimised (debug)
 //!   build needs considerably more stack per level. The WBS codes built
 //!   for one file are limited to [`crate::MAX_WBS_TEXT_BYTES`] in total
-//!   (`output_too_large` past it), and a P6 WBS separator is one
-//!   character (the first of the project's setting, `.` if empty). P6
-//!   dates outside the years 1000 to 9999 are read as missing.
+//!   (`output_too_large` past it); a P6 WBS separator is used in full
+//!   (`.` if the project's setting is empty) and counts towards that
+//!   total. PMXML with more than 128 XML namespace declarations in scope
+//!   at one element, or more than 1024 attributes on one, is refused with
+//!   a `corrupt` error. P6 dates outside the years 1000 to 9999 are read
+//!   as missing.
 //! - **Not caught: out of memory.** Running out of memory is not a panic,
 //!   so `catch_unwind` cannot turn it into an error, and on a native
 //!   target it ends the host process. A very large or hostile input can

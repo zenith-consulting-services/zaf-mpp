@@ -239,7 +239,9 @@ pub(crate) fn hours(value: f64) -> MppDuration {
 /// characters before the lookup to tolerate vendor variants like
 /// "PR_FS1"; unknown codes default to finish-start.
 pub(crate) fn relation_type_from_xer(value: Option<&str>) -> RelationType {
-    let code = value.map(|v| if v.len() > 5 { &v[..5] } else { v });
+    // `get` returns `None` when the code is shorter than five bytes or the
+    // fifth byte is inside a character; neither can match after the cut.
+    let code = value.map(|v| v.get(..5).unwrap_or(v));
     match code {
         Some("PR_FF") => RelationType::FinishFinish,
         Some("PR_SS") => RelationType::StartStart,
@@ -534,6 +536,22 @@ mod tests {
         assert_eq!(
             relation_type_from_xer(Some("PR_FF1")),
             RelationType::FinishFinish
+        );
+        // A code whose fifth byte is inside a character matches nothing.
+        for code in [
+            "PR_F\u{e9}",
+            "PR_S\u{20ac}",
+            "PR\u{1f600}FF",
+            "\u{e9}\u{e9}\u{e9}",
+        ] {
+            assert_eq!(
+                relation_type_from_xer(Some(code)),
+                RelationType::FinishStart
+            );
+        }
+        assert_eq!(
+            relation_type_from_xer(Some("PR_SF\u{e9}")),
+            RelationType::StartFinish
         );
         assert_eq!(
             relation_type_from_xer(Some("bogus")),

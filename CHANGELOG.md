@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Breaking for Rust callers
+
+- `Task` has a new public field, `custom_fields`. Code that builds a `Task`
+  with a struct literal must set it.
+
+### Added
+
+- MPP: task custom fields, in `Task::custom_fields` and in the JSON as
+  `custom_fields` on each task: Text, Start, Finish, Number, Date, Duration,
+  Cost, Flag and Outline Code, each with the alias the user gave the field.
+  See the README for the shape. P6 tasks have an empty list. Contributed by
+  @christoubia (#8).
+
+### Limits
+
+- MPP: the text and aliases of a file's custom fields may total 16 times the
+  size of the file plus 1 MiB: `output_too_large`.
+
 ## 0.4.0
 
 ### Breaking for Rust callers

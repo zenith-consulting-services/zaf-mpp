@@ -429,3 +429,69 @@ fn corrupted_custom_field_streams_never_panic() {
         }
     }
 }
+
+// ---------------------------------------------------------------------
+// Values in the shared table with large unique IDs.
+// ---------------------------------------------------------------------
+
+const OUTLINE_CODE_DIR: &str = "/   114/TBkndOutlCode";
+
+fn put(bytes: &mut [u8], at: usize, value: &[u8]) {
+    bytes[at..at + value.len()].copy_from_slice(value);
+}
+
+fn i32_at(bytes: &[u8], at: usize) -> i32 {
+    i32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
+}
+
+/// Give the shared table's value 2 ("OC1B", under "OC1A") the unique ID
+/// `new_id`, wherever the 2013 outline code file refers to it.
+fn with_value_id(file: &[u8], new_id: u16) -> Vec<u8> {
+    let meta = read_stream(file, &format!("{OUTLINE_CODE_DIR}/FixedMeta"));
+    let mut fixed = read_stream(file, &format!("{OUTLINE_CODE_DIR}/FixedData"));
+    let mut var_meta = read_stream(file, &format!("{OUTLINE_CODE_DIR}/VarMeta"));
+    let (pos, _) = var_entry(&var_meta, 2, 22);
+    put(&mut var_meta, pos, &i32::from(new_id).to_le_bytes());
+    let records = (16..meta.len() - 9)
+        .step_by(10)
+        .map(|at| i32_at(&meta, at + 4) as usize);
+    let mut changed = 0;
+    for at in records
+        .filter(|at| at + 6 <= fixed.len())
+        .collect::<Vec<_>>()
+    {
+        if fixed[at + 4..at + 6] == [2, 0] {
+            put(&mut fixed, at + 4, &new_id.to_le_bytes());
+            changed += 1;
+        }
+    }
+    assert_eq!(changed, 1);
+    let file = with_streams(
+        file,
+        &[
+            (&format!("{OUTLINE_CODE_DIR}/VarMeta"), &var_meta),
+            (&format!("{OUTLINE_CODE_DIR}/FixedData"), &fixed),
+        ],
+    );
+    relabelled(&file, 11, 417, i32::from(new_id))
+}
+
+#[test]
+fn value_ids_are_unsigned() {
+    let Some(path) = corpus_file(OUTLINE_CODES_2013) else {
+        return;
+    };
+    let file = std::fs::read(path).unwrap();
+    for id in [32767, 32768, 40000, 65535] {
+        let project = zaf_mpp::read_mpp_bytes(&with_value_id(&file, id)).expect("parse");
+        let task = project.tasks.iter().find(|t| t.unique_id == 11).unwrap();
+        assert_eq!(
+            values(task),
+            vec![(
+                "Outline Code1",
+                &CustomFieldValue::OutlineCode("OC1A.OC1B".to_string())
+            )],
+            "id {id}"
+        );
+    }
+}

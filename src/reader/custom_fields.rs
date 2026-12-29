@@ -71,6 +71,11 @@ const TEXT_VALUE_LENGTH: usize = 512;
 /// without a limit; this keeps a cyclic parent chain finite.
 const MAX_OUTLINE_DEPTH: usize = 64;
 
+/// `MPPUtility.getShort`, which is unsigned.
+fn get_unsigned_short(data: &[u8], offset: usize) -> i32 {
+    get_short(data, offset) & 0xFFFF
+}
+
 /// Value types of a lookup table value (`CustomFieldValueDataType`).
 mod value_type {
     pub const DATE: i32 = 4;
@@ -483,6 +488,27 @@ struct Item {
     value_type: i32,
 }
 
+impl Item {
+    /// From a value's two fixed-data records; `fixed2` is empty if there is
+    /// none. IDs are unsigned, as in MPXJ.
+    fn read(fixed: &[u8], fixed2: &[u8], application_version: u32) -> Item {
+        let (parent_offset, type_offset) = if application_version > 14 {
+            (10, 16)
+        } else {
+            (8, 32)
+        };
+        Item {
+            unique_id: get_unsigned_short(fixed, 4),
+            parent_unique_id: get_unsigned_short(fixed, parent_offset),
+            value_type: if fixed2.is_empty() {
+                -1
+            } else {
+                get_unsigned_short(fixed2, type_offset)
+            },
+        }
+    }
+}
+
 /// The project-wide table of lookup table and outline code values, the
 /// `TBkndOutlCode` storage. Ported from `CustomFieldValueReader.process`
 /// and `CustomFieldValueReader14`.
@@ -545,12 +571,6 @@ impl<'a> ValueTable<'a> {
             _ => None,
         };
 
-        let (parent_offset, type_offset) = if application_version > 14 {
-            (10, 16)
-        } else {
-            (8, 32)
-        };
-
         let var2 = Var2Data::parse(&var_meta, &var_data);
         let mut items = Vec::new();
         let mut guids = Vec::new();
@@ -558,26 +578,18 @@ impl<'a> ValueTable<'a> {
             let Some(fixed) = fixed_data.byte_array(index) else {
                 continue;
             };
-            let unique_id = get_short(fixed, 4);
-            if var2.byte_array(unique_id, VALUE_LIST_VALUE).is_none() {
-                continue;
-            }
             let fixed2 = fixed2_data
                 .as_ref()
                 .and_then(|d| d.byte_array(index))
                 .unwrap_or(&[]);
+            let item = Item::read(fixed, fixed2, application_version);
+            if var2.byte_array(item.unique_id, VALUE_LIST_VALUE).is_none() {
+                continue;
+            }
             if let Some(guid) = get_guid(fixed2, 0) {
                 guids.push((guid, items.len()));
             }
-            items.push(Item {
-                unique_id,
-                parent_unique_id: get_short(fixed, parent_offset),
-                value_type: if fixed2.is_empty() {
-                    -1
-                } else {
-                    get_short(fixed2, type_offset)
-                },
-            });
+            items.push(item);
         }
 
         let mut by_id: Vec<(i32, usize)> = items
@@ -873,6 +885,23 @@ mod tests {
         t.items[0].parent_unique_id = 2; // 1 -> 2 -> 1 -> ...
         let path = t.outline_code(&reference(0x0701, 2)).unwrap();
         assert_eq!(path.split('.').count(), MAX_OUTLINE_DEPTH);
+    }
+
+    #[test]
+    fn item_ids_are_unsigned() {
+        for (version, parent_at, type_at) in [(14, 8, 32), (15, 10, 16), (16, 10, 16)] {
+            let mut fixed = [0u8; 40];
+            let mut fixed2 = [0u8; 40];
+            fixed[4..6].copy_from_slice(&40000u16.to_le_bytes());
+            fixed[parent_at..parent_at + 2].copy_from_slice(&65535u16.to_le_bytes());
+            fixed2[type_at..type_at + 2].copy_from_slice(&21u16.to_le_bytes());
+            let item = Item::read(&fixed, &fixed2, version);
+            assert_eq!(
+                (item.unique_id, item.parent_unique_id, item.value_type),
+                (40000, 65535, 21)
+            );
+            assert_eq!(Item::read(&fixed, &[], version).value_type, -1);
+        }
     }
 
     #[test]

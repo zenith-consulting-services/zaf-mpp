@@ -1,0 +1,638 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic test data for zaf-mpp, not from a real project. -->
+<APIBusinessObjects xmlns="http://xmlns.oracle.com/Primavera/P6/V18.1/API/BusinessObjects" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <Calendar>
+    <ObjectId>10</ObjectId>
+    <Name>Five day</Name>
+    <IsDefault>1</IsDefault>
+    <Type>Global</Type>
+    <HoursPerDay>8</HoursPerDay>
+    <HoursPerWeek>40</HoursPerWeek>
+    <HoursPerMonth>172</HoursPerMonth>
+    <HoursPerYear>2000</HoursPerYear>
+    <StandardWorkWeek>
+        <StandardWorkHours><DayOfWeek>Sunday</DayOfWeek></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Monday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Tuesday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Wednesday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Thursday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Friday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Saturday</DayOfWeek></StandardWorkHours>
+    </StandardWorkWeek>
+    <HolidayOrExceptions>
+      <HolidayOrException><Date>2030-03-13T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-16T00:00:00</Date><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime></HolidayOrException>
+      <HolidayOrException><Date>2030-03-20T00:00:00</Date><WorkTime><Start>00:00:00</Start><Finish>23:59:00</Finish></WorkTime></HolidayOrException>
+    </HolidayOrExceptions>
+  </Calendar>
+  <Calendar>
+    <ObjectId>20</ObjectId>
+    <Name>Seven day</Name>
+    <IsDefault>0</IsDefault>
+    <Type>Global</Type>
+    <HoursPerDay>8</HoursPerDay>
+    <HoursPerWeek>40</HoursPerWeek>
+    <HoursPerMonth>172</HoursPerMonth>
+    <HoursPerYear>2000</HoursPerYear>
+    <StandardWorkWeek>
+        <StandardWorkHours><DayOfWeek>Sunday</DayOfWeek><WorkTime><Start>07:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Monday</DayOfWeek><WorkTime><Start>07:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Tuesday</DayOfWeek><WorkTime><Start>07:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Wednesday</DayOfWeek><WorkTime><Start>07:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Thursday</DayOfWeek><WorkTime><Start>07:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Friday</DayOfWeek><WorkTime><Start>07:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Saturday</DayOfWeek><WorkTime><Start>07:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+    </StandardWorkWeek>
+  </Calendar>
+  <Calendar>
+    <ObjectId>30</ObjectId>
+    <Name>Round the clock</Name>
+    <IsDefault>0</IsDefault>
+    <Type>Global</Type>
+    <HoursPerDay>8</HoursPerDay>
+    <HoursPerWeek>40</HoursPerWeek>
+    <HoursPerMonth>172</HoursPerMonth>
+    <HoursPerYear>2000</HoursPerYear>
+    <StandardWorkWeek>
+        <StandardWorkHours><DayOfWeek>Sunday</DayOfWeek><WorkTime><Start>00:00:00</Start><Finish>23:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Monday</DayOfWeek><WorkTime><Start>00:00:00</Start><Finish>23:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Tuesday</DayOfWeek><WorkTime><Start>00:00:00</Start><Finish>23:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Wednesday</DayOfWeek><WorkTime><Start>00:00:00</Start><Finish>23:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Thursday</DayOfWeek><WorkTime><Start>00:00:00</Start><Finish>23:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Friday</DayOfWeek><WorkTime><Start>00:00:00</Start><Finish>23:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Saturday</DayOfWeek><WorkTime><Start>00:00:00</Start><Finish>23:59:00</Finish></WorkTime></StandardWorkHours>
+    </StandardWorkWeek>
+  </Calendar>
+  <Calendar>
+    <ObjectId>40</ObjectId>
+    <Name>Night shift</Name>
+    <IsDefault>0</IsDefault>
+    <Type>Global</Type>
+    <HoursPerDay>8</HoursPerDay>
+    <HoursPerWeek>40</HoursPerWeek>
+    <HoursPerMonth>172</HoursPerMonth>
+    <HoursPerYear>2000</HoursPerYear>
+    <StandardWorkWeek>
+        <StandardWorkHours><DayOfWeek>Sunday</DayOfWeek></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Monday</DayOfWeek><WorkTime><Start>00:00:00</Start><Finish>05:59:00</Finish></WorkTime><WorkTime><Start>20:00:00</Start><Finish>23:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Tuesday</DayOfWeek><WorkTime><Start>00:00:00</Start><Finish>05:59:00</Finish></WorkTime><WorkTime><Start>20:00:00</Start><Finish>23:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Wednesday</DayOfWeek><WorkTime><Start>00:00:00</Start><Finish>05:59:00</Finish></WorkTime><WorkTime><Start>20:00:00</Start><Finish>23:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Thursday</DayOfWeek><WorkTime><Start>00:00:00</Start><Finish>05:59:00</Finish></WorkTime><WorkTime><Start>20:00:00</Start><Finish>23:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Friday</DayOfWeek><WorkTime><Start>00:00:00</Start><Finish>05:59:00</Finish></WorkTime><WorkTime><Start>20:00:00</Start><Finish>23:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Saturday</DayOfWeek></StandardWorkHours>
+    </StandardWorkWeek>
+  </Calendar>
+  <Project>
+    <ObjectId>1000</ObjectId>
+    <Id>TEST</Id>
+    <Name>Float test</Name>
+    <DataDate>2030-03-04T08:00:00</DataDate>
+    <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+    <ScheduledFinishDate>2030-04-30T17:00:00</ScheduledFinishDate>
+    <CriticalActivityFloatLimit>0</CriticalActivityFloatLimit>
+    <CriticalActivityPathType>Critical Float</CriticalActivityPathType>
+    <ActivityDefaultCalendarObjectId>10</ActivityDefaultCalendarObjectId>
+    <WBS>
+      <ObjectId>1</ObjectId>
+      <Code>TEST</Code>
+      <Name>Float test</Name>
+    </WBS>
+    <ScheduleOptions>
+      <ComputeTotalFloatType>Start Float = Late Start - Early Start</ComputeTotalFloatType>
+      <RelationshipLagCalendar>Predecessor Activity Calendar</RelationshipLagCalendar>
+    </ScheduleOptions>
+    <Activity>
+      <ObjectId>101</ObjectId>
+      <Id>A101</Id>
+      <Name>No float</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-04T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-08T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>102</ObjectId>
+      <Id>A102</Id>
+      <Name>One week</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>103</ObjectId>
+      <Id>A103</Id>
+      <Name>Negative</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-02-25T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-01T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>104</ObjectId>
+      <Id>A104</Id>
+      <Name>Start float smaller</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-05T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>105</ObjectId>
+      <Id>A105</Id>
+      <Name>Finish float smaller</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-12T10:30:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-11T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>106</ObjectId>
+      <Id>A106</Id>
+      <Name>Started</Name>
+      <Type>Task Dependent</Type>
+      <Status>In Progress</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>8</ActualDuration>
+      <DurationPercentComplete>0.2</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-02-20T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-12T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+      <ActualStartDate>2030-03-01T08:00:00</ActualStartDate>
+    </Activity>
+    <Activity>
+      <ObjectId>107</ObjectId>
+      <Id>A107</Id>
+      <Name>Started, behind</Name>
+      <Type>Task Dependent</Type>
+      <Status>In Progress</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>8</ActualDuration>
+      <DurationPercentComplete>0.2</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-05T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-07T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+      <ActualStartDate>2030-03-01T08:00:00</ActualStartDate>
+    </Activity>
+    <Activity>
+      <ObjectId>108</ObjectId>
+      <Id>A108</Id>
+      <Name>Completed</Name>
+      <Type>Task Dependent</Type>
+      <Status>Completed</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>8</ActualDuration>
+      <DurationPercentComplete>1</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate xsi:nil="true" />
+      <RemainingEarlyFinishDate xsi:nil="true" />
+      <RemainingLateStartDate xsi:nil="true" />
+      <RemainingLateFinishDate xsi:nil="true" />
+      <WBSObjectId>1</WBSObjectId>
+      <ActualStartDate>2030-03-01T08:00:00</ActualStartDate>
+      <ActualFinishDate>2030-03-01T17:00:00</ActualFinishDate>
+    </Activity>
+    <Activity>
+      <ObjectId>109</ObjectId>
+      <Id>A109</Id>
+      <Name>All worked, not finished</Name>
+      <Type>Task Dependent</Type>
+      <Status>In Progress</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>1</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-04T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-08T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+      <ActualStartDate>2030-03-01T08:00:00</ActualStartDate>
+    </Activity>
+    <Activity>
+      <ObjectId>110</ObjectId>
+      <Id>A110</Id>
+      <Name>Seven day calendar</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>20</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>111</ObjectId>
+      <Id>A111</Id>
+      <Name>Round the clock calendar</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>30</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>112</ObjectId>
+      <Id>A112</Id>
+      <Name>Night calendar</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>40</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>113</ObjectId>
+      <Id>A113</Id>
+      <Name>No calendar</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId xsi:nil="true" />
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>114</ObjectId>
+      <Id>A114</Id>
+      <Name>Unknown calendar</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>99</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>115</ObjectId>
+      <Id>A115</Id>
+      <Name>Across exceptions</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-18T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-22T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>116</ObjectId>
+      <Id>A116</Id>
+      <Name>Outside working time</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-03T03:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-09T12:30:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-10T12:30:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-17T00:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>117</ObjectId>
+      <Id>A117</Id>
+      <Name>Late dates nil</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate xsi:nil="true" />
+      <RemainingLateFinishDate xsi:nil="true" />
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>118</ObjectId>
+      <Id>A118</Id>
+      <Name>Late dates absent</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>119</ObjectId>
+      <Id>A119</Id>
+      <Name>Late finish only</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate xsi:nil="true" />
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>120</ObjectId>
+      <Id>A120</Id>
+      <Name>Late start only</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate xsi:nil="true" />
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>121</ObjectId>
+      <Id>A121</Id>
+      <Name>Early dates absent</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>122</ObjectId>
+      <Id>A122</Id>
+      <Name>No duration</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration xsi:nil="true" />
+      <AtCompletionDuration xsi:nil="true" />
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>123</ObjectId>
+      <Id>A123</Id>
+      <Name>Start milestone</Name>
+      <Type>Start Milestone</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>0</PlannedDuration>
+      <AtCompletionDuration>0</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-08T17:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-11T08:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>124</ObjectId>
+      <Id>A124</Id>
+      <Name>Finish milestone</Name>
+      <Type>Finish Milestone</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>0</PlannedDuration>
+      <AtCompletionDuration>0</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-08T17:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-12T17:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-12T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>125</ObjectId>
+      <Id>A125</Id>
+      <Name>Eight hours</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-05T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-11T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>126</ObjectId>
+      <Id>A126</Id>
+      <Name>One minute over eight hours</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-05T08:01:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-12T08:01:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>127</ObjectId>
+      <Id>A127</Id>
+      <Name>Many years</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2049-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2049-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>128</ObjectId>
+      <Id>A128</Id>
+      <Name>Seconds</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>10</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-04T08:00:20</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-11T08:00:50</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+  </Project>
+</APIBusinessObjects>

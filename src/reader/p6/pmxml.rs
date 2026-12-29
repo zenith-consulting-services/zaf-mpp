@@ -17,7 +17,9 @@ use crate::reader::depth::check_xml;
 
 /// Read and parse a PMXML file already loaded into memory.
 pub(crate) fn read_pmxml_bytes(bytes: &[u8]) -> MppResult<Project> {
-    build_project(parse(bytes)?)
+    let mut data = parse(bytes)?;
+    calculate_missing_float(&mut data);
+    build_project(data)
 }
 
 fn parse(bytes: &[u8]) -> MppResult<P6Data> {
@@ -121,6 +123,10 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
             data.calendars.push(parse_calendar(calendar));
         }
 
+        // The lag calendar is also a project attribute. The schedule options
+        // win when present, ported from XmlProjectReader.
+        let options = child(project, "ScheduleOptions");
+
         data.projects.push(P6Project {
             proj_id,
             short_name: child_string(project, "Id"),
@@ -134,6 +140,13 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
             critical_drtn_hr_cnt: child_f64(project, "CriticalActivityFloatLimit"),
             critical_path_type_is_longest_path: child_str(project, "CriticalActivityPathType")
                 == Some("Longest Path"),
+            total_float_type: TotalFloatType::from_xml(
+                options.and_then(|o| child_str(o, "ComputeTotalFloatType")),
+            ),
+            lag_calendar: LagCalendar::from_xml(child_str(
+                options.unwrap_or(project),
+                "RelationshipLagCalendar",
+            )),
             clndr_id: child_i32(project, "ActivityDefaultCalendarObjectId"),
             wbs_code_separator: child_string(project, "WBSCodeSeparator"),
             guid: parse_guid(child_str(project, "GUID")),
@@ -173,6 +186,7 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
                 target_drtn_hr_cnt: child_f64(activity, "PlannedDuration"),
                 remain_drtn_hr_cnt: child_f64(activity, "RemainingDuration"),
                 at_completion_drtn_hr_cnt: child_f64(activity, "AtCompletionDuration"),
+                actual_drtn_hr_cnt: child_f64(activity, "ActualDuration"),
                 // PMXML stores percentages as fractions (0.6 = 60%),
                 // ported from XmlProjectReader.reversePercentage.
                 duration_pct_complete: child_f64(activity, "DurationPercentComplete")
@@ -192,12 +206,14 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
                 late_end_date: child_datetime(activity, "RemainingLateFinishDate"),
                 start_date: child_datetime(activity, "StartDate"),
                 finish_date: child_datetime(activity, "FinishDate"),
+                expect_end_date: child_datetime(activity, "ExpectedFinishDate"),
                 cstr_type: child_str(activity, "PrimaryConstraintType")
                     .and_then(constraint_type_from_xml)
                     .map(str::to_string),
                 cstr_date: child_datetime(activity, "PrimaryConstraintDate"),
                 total_float_hr_cnt: child_f64(activity, "TotalFloat"),
                 free_float_hr_cnt: child_f64(activity, "FreeFloat"),
+                calculated_float: None,
                 driving_path: child_bool(activity, "IsLongestPath"),
                 act_work_qty: child_f64(activity, "ActualLaborUnits"),
                 act_equip_qty: child_f64(activity, "ActualNonLaborUnits"),

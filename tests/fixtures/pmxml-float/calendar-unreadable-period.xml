@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic test data for zaf-mpp, not from a real project. -->
+<APIBusinessObjects xmlns="http://xmlns.oracle.com/Primavera/P6/V18.1/API/BusinessObjects" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <Calendar>
+    <ObjectId>10</ObjectId>
+    <Name>Five day</Name>
+    <IsDefault>1</IsDefault>
+    <Type>Global</Type>
+    <HoursPerDay>8</HoursPerDay>
+    <HoursPerWeek>40</HoursPerWeek>
+    <HoursPerMonth>172</HoursPerMonth>
+    <HoursPerYear>2000</HoursPerYear>
+    <StandardWorkWeek>
+        <StandardWorkHours><DayOfWeek>Sunday</DayOfWeek></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Monday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Tuesday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Wednesday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Thursday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Friday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Saturday</DayOfWeek></StandardWorkHours>
+    </StandardWorkWeek>
+    <HolidayOrExceptions>
+      <HolidayOrException><Date>2030-03-13T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-16T00:00:00</Date><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime></HolidayOrException>
+      <HolidayOrException><Date>2030-03-20T00:00:00</Date><WorkTime><Start>00:00:00</Start><Finish>23:59:00</Finish></WorkTime></HolidayOrException>
+    </HolidayOrExceptions>
+  </Calendar>
+  <Calendar>
+    <ObjectId>59</ObjectId>
+    <Name>Period with no finish</Name>
+    <IsDefault>0</IsDefault>
+    <Type>Global</Type>
+    <HoursPerDay>8</HoursPerDay>
+    <HoursPerWeek>40</HoursPerWeek>
+    <HoursPerMonth>172</HoursPerMonth>
+    <HoursPerYear>2000</HoursPerYear>
+    <StandardWorkWeek>
+        <StandardWorkHours><DayOfWeek>Sunday</DayOfWeek></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Monday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Tuesday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Wednesday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Thursday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Friday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Saturday</DayOfWeek></StandardWorkHours>
+    </StandardWorkWeek>
+  </Calendar>
+  <Project>
+    <ObjectId>1000</ObjectId>
+    <Id>TEST</Id>
+    <Name>Float test</Name>
+    <DataDate>2030-03-04T08:00:00</DataDate>
+    <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+    <ScheduledFinishDate>2030-04-30T17:00:00</ScheduledFinishDate>
+    <CriticalActivityFloatLimit>0</CriticalActivityFloatLimit>
+    <CriticalActivityPathType>Critical Float</CriticalActivityPathType>
+    <ActivityDefaultCalendarObjectId>10</ActivityDefaultCalendarObjectId>
+    <WBS>
+      <ObjectId>1</ObjectId>
+      <Code>TEST</Code>
+      <Name>Float test</Name>
+    </WBS>
+    <ScheduleOptions>
+      <ComputeTotalFloatType>Smallest of Start Float and Finish Float</ComputeTotalFloatType>
+      <RelationshipLagCalendar>Predecessor Activity Calendar</RelationshipLagCalendar>
+    </ScheduleOptions>
+    <Activity>
+      <ObjectId>459</ObjectId>
+      <Id>A459</Id>
+      <Name>Calendar 59</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>59</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+  </Project>
+</APIBusinessObjects>

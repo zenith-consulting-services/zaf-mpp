@@ -24,10 +24,12 @@ pub(crate) mod structured_text;
 pub(crate) mod xer;
 
 mod build;
+mod float;
 
 #[cfg(test)]
 pub(crate) use build::blank_task;
 pub(crate) use build::build_project;
+pub(crate) use float::{calculate_missing_float, CalculatedFloat, LagCalendar, TotalFloatType};
 
 use crate::model::{ConstraintType, RelationType, ResourceType};
 use crate::util::{MppDate, MppDateTime, MppDuration, TimeUnit};
@@ -72,6 +74,10 @@ pub(crate) struct P6Project {
     pub critical_drtn_hr_cnt: Option<f64>,
     /// "Longest path" rather than total-float criticality, if true.
     pub critical_path_type_is_longest_path: bool,
+    /// How total float is calculated (PMXML only; XER stores the result).
+    pub total_float_type: TotalFloatType,
+    /// Calendar for relationship lag (PMXML only).
+    pub lag_calendar: LagCalendar,
     pub clndr_id: Option<i32>,
     pub wbs_code_separator: Option<String>,
     pub guid: Option<[u8; 16]>,
@@ -107,6 +113,8 @@ pub(crate) struct P6Activity {
     pub remain_drtn_hr_cnt: Option<f64>,
     /// At-completion duration in hours (PMXML only; XER derives it).
     pub at_completion_drtn_hr_cnt: Option<f64>,
+    /// Actual duration in hours as exported (PMXML only).
+    pub actual_drtn_hr_cnt: Option<f64>,
     /// Duration % complete 0-100 (PMXML only; XER derives it).
     pub duration_pct_complete: Option<f64>,
 
@@ -124,12 +132,17 @@ pub(crate) struct P6Activity {
     /// Start/Finish as exported (PMXML only; XER derives them).
     pub start_date: Option<MppDateTime>,
     pub finish_date: Option<MppDateTime>,
+    /// Expected finish (PMXML only).
+    pub expect_end_date: Option<MppDateTime>,
 
     pub cstr_type: Option<String>,
     pub cstr_date: Option<MppDateTime>,
 
     pub total_float_hr_cnt: Option<f64>,
     pub free_float_hr_cnt: Option<f64>,
+    /// Set when the file has no total float and it was calculated from the
+    /// remaining early and late dates (PMXML only, see `float`).
+    pub calculated_float: Option<CalculatedFloat>,
     /// On the longest ("driving") path, per P6's own scheduler.
     pub driving_path: bool,
 

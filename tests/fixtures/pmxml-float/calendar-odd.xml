@@ -1,0 +1,374 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic test data for zaf-mpp, not from a real project. -->
+<APIBusinessObjects xmlns="http://xmlns.oracle.com/Primavera/P6/V18.1/API/BusinessObjects" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <Calendar>
+    <ObjectId>10</ObjectId>
+    <Name>Five day</Name>
+    <IsDefault>1</IsDefault>
+    <Type>Global</Type>
+    <HoursPerDay>8</HoursPerDay>
+    <HoursPerWeek>40</HoursPerWeek>
+    <HoursPerMonth>172</HoursPerMonth>
+    <HoursPerYear>2000</HoursPerYear>
+    <StandardWorkWeek>
+        <StandardWorkHours><DayOfWeek>Sunday</DayOfWeek></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Monday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Tuesday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Wednesday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Thursday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Friday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Saturday</DayOfWeek></StandardWorkHours>
+    </StandardWorkWeek>
+    <HolidayOrExceptions>
+      <HolidayOrException><Date>2030-03-13T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-16T00:00:00</Date><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime></HolidayOrException>
+      <HolidayOrException><Date>2030-03-20T00:00:00</Date><WorkTime><Start>00:00:00</Start><Finish>23:59:00</Finish></WorkTime></HolidayOrException>
+    </HolidayOrExceptions>
+  </Calendar>
+  <Calendar>
+    <ObjectId>50</ObjectId>
+    <Name>No week</Name>
+    <IsDefault>0</IsDefault>
+    <Type>Global</Type>
+    <HoursPerDay>8</HoursPerDay>
+    <HoursPerWeek>40</HoursPerWeek>
+    <HoursPerMonth>172</HoursPerMonth>
+    <HoursPerYear>2000</HoursPerYear>
+  </Calendar>
+  <Calendar>
+    <ObjectId>51</ObjectId>
+    <Name>Week without work</Name>
+    <IsDefault>0</IsDefault>
+    <Type>Global</Type>
+    <HoursPerDay>8</HoursPerDay>
+    <HoursPerWeek>40</HoursPerWeek>
+    <HoursPerMonth>172</HoursPerMonth>
+    <HoursPerYear>2000</HoursPerYear>
+    <StandardWorkWeek>
+        <StandardWorkHours><DayOfWeek>Sunday</DayOfWeek></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Monday</DayOfWeek></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Tuesday</DayOfWeek></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Wednesday</DayOfWeek></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Thursday</DayOfWeek></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Friday</DayOfWeek></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Saturday</DayOfWeek></StandardWorkHours>
+    </StandardWorkWeek>
+  </Calendar>
+  <Calendar>
+    <ObjectId>52</ObjectId>
+    <Name>Only Monday listed</Name>
+    <IsDefault>0</IsDefault>
+    <Type>Global</Type>
+    <HoursPerDay>8</HoursPerDay>
+    <HoursPerWeek>40</HoursPerWeek>
+    <HoursPerMonth>172</HoursPerMonth>
+    <HoursPerYear>2000</HoursPerYear>
+    <StandardWorkWeek>
+        <StandardWorkHours><DayOfWeek>Monday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime></StandardWorkHours>
+    </StandardWorkWeek>
+  </Calendar>
+  <Calendar>
+    <ObjectId>53</ObjectId>
+    <Name>Overlapping periods</Name>
+    <IsDefault>0</IsDefault>
+    <Type>Global</Type>
+    <HoursPerDay>8</HoursPerDay>
+    <HoursPerWeek>40</HoursPerWeek>
+    <HoursPerMonth>172</HoursPerMonth>
+    <HoursPerYear>2000</HoursPerYear>
+    <StandardWorkWeek>
+        <StandardWorkHours><DayOfWeek>Sunday</DayOfWeek></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Monday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>13:59:00</Finish></WorkTime><WorkTime><Start>12:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Tuesday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>13:59:00</Finish></WorkTime><WorkTime><Start>12:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Wednesday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>13:59:00</Finish></WorkTime><WorkTime><Start>12:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Thursday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>13:59:00</Finish></WorkTime><WorkTime><Start>12:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Friday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>13:59:00</Finish></WorkTime><WorkTime><Start>12:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Saturday</DayOfWeek></StandardWorkHours>
+    </StandardWorkWeek>
+  </Calendar>
+  <Calendar>
+    <ObjectId>54</ObjectId>
+    <Name>Periods out of order</Name>
+    <IsDefault>0</IsDefault>
+    <Type>Global</Type>
+    <HoursPerDay>8</HoursPerDay>
+    <HoursPerWeek>40</HoursPerWeek>
+    <HoursPerMonth>172</HoursPerMonth>
+    <HoursPerYear>2000</HoursPerYear>
+    <StandardWorkWeek>
+        <StandardWorkHours><DayOfWeek>Sunday</DayOfWeek></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Monday</DayOfWeek><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Tuesday</DayOfWeek><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Wednesday</DayOfWeek><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Thursday</DayOfWeek><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Friday</DayOfWeek><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Saturday</DayOfWeek></StandardWorkHours>
+    </StandardWorkWeek>
+  </Calendar>
+  <Calendar>
+    <ObjectId>55</ObjectId>
+    <Name>Every day an exception</Name>
+    <IsDefault>0</IsDefault>
+    <Type>Global</Type>
+    <HoursPerDay>8</HoursPerDay>
+    <HoursPerWeek>40</HoursPerWeek>
+    <HoursPerMonth>172</HoursPerMonth>
+    <HoursPerYear>2000</HoursPerYear>
+    <StandardWorkWeek>
+        <StandardWorkHours><DayOfWeek>Sunday</DayOfWeek></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Monday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Tuesday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Wednesday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Thursday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Friday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Saturday</DayOfWeek></StandardWorkHours>
+    </StandardWorkWeek>
+    <HolidayOrExceptions>
+      <HolidayOrException><Date>2030-03-01T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-02T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-03T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-04T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-05T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-06T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-07T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-08T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-09T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-10T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-11T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-12T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-13T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-14T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-15T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-16T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-17T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-18T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-19T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-20T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-21T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-22T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-23T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-24T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-25T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-26T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-27T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-28T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-29T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-30T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-31T00:00:00</Date></HolidayOrException>
+    </HolidayOrExceptions>
+  </Calendar>
+  <Calendar>
+    <ObjectId>56</ObjectId>
+    <Name>Same exception twice</Name>
+    <IsDefault>0</IsDefault>
+    <Type>Global</Type>
+    <HoursPerDay>8</HoursPerDay>
+    <HoursPerWeek>40</HoursPerWeek>
+    <HoursPerMonth>172</HoursPerMonth>
+    <HoursPerYear>2000</HoursPerYear>
+    <StandardWorkWeek>
+        <StandardWorkHours><DayOfWeek>Sunday</DayOfWeek></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Monday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Tuesday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Wednesday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Thursday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Friday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>11:59:00</Finish></WorkTime><WorkTime><Start>13:00:00</Start><Finish>16:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Saturday</DayOfWeek></StandardWorkHours>
+    </StandardWorkWeek>
+    <HolidayOrExceptions>
+      <HolidayOrException><Date>2030-03-12T00:00:00</Date></HolidayOrException>
+      <HolidayOrException><Date>2030-03-12T00:00:00</Date><WorkTime><Start>08:00:00</Start><Finish>09:59:00</Finish></WorkTime></HolidayOrException>
+    </HolidayOrExceptions>
+  </Calendar>
+  <Calendar>
+    <ObjectId>57</ObjectId>
+    <Name>Period with no length</Name>
+    <IsDefault>0</IsDefault>
+    <Type>Global</Type>
+    <HoursPerDay>8</HoursPerDay>
+    <HoursPerWeek>40</HoursPerWeek>
+    <HoursPerMonth>172</HoursPerMonth>
+    <HoursPerYear>2000</HoursPerYear>
+    <StandardWorkWeek>
+        <StandardWorkHours><DayOfWeek>Sunday</DayOfWeek></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Monday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>07:59:00</Finish></WorkTime><WorkTime><Start>09:00:00</Start><Finish>11:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Tuesday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>07:59:00</Finish></WorkTime><WorkTime><Start>09:00:00</Start><Finish>11:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Wednesday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>07:59:00</Finish></WorkTime><WorkTime><Start>09:00:00</Start><Finish>11:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Thursday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>07:59:00</Finish></WorkTime><WorkTime><Start>09:00:00</Start><Finish>11:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Friday</DayOfWeek><WorkTime><Start>08:00:00</Start><Finish>07:59:00</Finish></WorkTime><WorkTime><Start>09:00:00</Start><Finish>11:59:00</Finish></WorkTime></StandardWorkHours>
+        <StandardWorkHours><DayOfWeek>Saturday</DayOfWeek></StandardWorkHours>
+    </StandardWorkWeek>
+  </Calendar>
+  <Project>
+    <ObjectId>1000</ObjectId>
+    <Id>TEST</Id>
+    <Name>Float test</Name>
+    <DataDate>2030-03-04T08:00:00</DataDate>
+    <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+    <ScheduledFinishDate>2030-04-30T17:00:00</ScheduledFinishDate>
+    <CriticalActivityFloatLimit>0</CriticalActivityFloatLimit>
+    <CriticalActivityPathType>Critical Float</CriticalActivityPathType>
+    <ActivityDefaultCalendarObjectId>10</ActivityDefaultCalendarObjectId>
+    <WBS>
+      <ObjectId>1</ObjectId>
+      <Code>TEST</Code>
+      <Name>Float test</Name>
+    </WBS>
+    <ScheduleOptions>
+      <ComputeTotalFloatType>Smallest of Start Float and Finish Float</ComputeTotalFloatType>
+      <RelationshipLagCalendar>Predecessor Activity Calendar</RelationshipLagCalendar>
+    </ScheduleOptions>
+    <Activity>
+      <ObjectId>450</ObjectId>
+      <Id>A450</Id>
+      <Name>Calendar 50</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>50</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>451</ObjectId>
+      <Id>A451</Id>
+      <Name>Calendar 51</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>51</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>452</ObjectId>
+      <Id>A452</Id>
+      <Name>Calendar 52</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>52</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>453</ObjectId>
+      <Id>A453</Id>
+      <Name>Calendar 53</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>53</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>454</ObjectId>
+      <Id>A454</Id>
+      <Name>Calendar 54</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>54</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>455</ObjectId>
+      <Id>A455</Id>
+      <Name>Calendar 55</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>55</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>456</ObjectId>
+      <Id>A456</Id>
+      <Name>Calendar 56</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>56</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+    <Activity>
+      <ObjectId>457</ObjectId>
+      <Id>A457</Id>
+      <Name>Calendar 57</Name>
+      <Type>Task Dependent</Type>
+      <Status>Not Started</Status>
+      <CalendarObjectId>57</CalendarObjectId>
+      <PlannedDuration>40</PlannedDuration>
+      <AtCompletionDuration>40</AtCompletionDuration>
+      <ActualDuration>0</ActualDuration>
+      <DurationPercentComplete>0</DurationPercentComplete>
+      <PlannedStartDate>2030-03-04T08:00:00</PlannedStartDate>
+      <PlannedFinishDate>2030-03-08T17:00:00</PlannedFinishDate>
+      <RemainingEarlyStartDate>2030-03-04T08:00:00</RemainingEarlyStartDate>
+      <RemainingEarlyFinishDate>2030-03-08T17:00:00</RemainingEarlyFinishDate>
+      <RemainingLateStartDate>2030-03-11T08:00:00</RemainingLateStartDate>
+      <RemainingLateFinishDate>2030-03-15T17:00:00</RemainingLateFinishDate>
+      <WBSObjectId>1</WBSObjectId>
+    </Activity>
+  </Project>
+</APIBusinessObjects>

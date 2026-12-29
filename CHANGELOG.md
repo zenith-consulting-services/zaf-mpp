@@ -15,6 +15,18 @@
   See the README for the shape. P6 tasks have an empty list. Contributed by
   @christoubia (#8).
 
+### Changed output
+
+- PMXML: an activity with no `TotalFloat` or `FreeFloat` in the file, which
+  is how P6 usually writes it, now has both calculated from its remaining
+  early and late dates, as in MPXJ 16.12.2, and is critical when its total
+  float is within the project's limit. A value in the file is still used as
+  it is, and projects that define critical by longest path still use P6's
+  own flag. An activity without the dates needed has no float and is not
+  critical.
+- PMXML: a completed activity has a free float of 0. It had none. Without
+  late dates, an activity in progress no longer has a start slack of 0.
+
 ### Limits
 
 - MPP: the text and aliases of a file's custom fields may total 16 times the

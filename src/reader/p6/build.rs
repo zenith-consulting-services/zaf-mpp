@@ -520,12 +520,15 @@ fn new_activity_task(
 
     // Slack: P6 exports only total float; start/finish slack are inferred
     // the way MPXJ's SlackHelper.inferSlack does.
+    // A PMXML file without it has all three calculated (see `float`).
     let total = a.total_float_hr_cnt;
-    let (start_slack, finish_slack, total_slack) = match (a.act_start_date, a.act_end_date) {
-        (_, Some(_)) => (Some(0.0), Some(0.0), Some(0.0)),
-        (Some(_), None) => (Some(0.0), total, total),
-        (None, None) => (total, total, total),
-    };
+    let (start_slack, finish_slack, total_slack) =
+        match (a.act_start_date, a.act_end_date, a.calculated_float) {
+            (_, Some(_), _) => (Some(0.0), Some(0.0), Some(0.0)),
+            (_, None, Some(float)) => (float.start, float.finish, float.total),
+            (Some(_), None, None) => (Some(0.0), total, total),
+            (None, None, None) => (total, total, total),
+        };
 
     // Critical flag. For total-float projects: float at or under the
     // project threshold (ported from the standard P6 definition MPXJ's
@@ -536,6 +539,12 @@ fn new_activity_task(
         false
     } else if longest_path {
         a.driving_path
+    } else if a.calculated_float.is_some() {
+        // Ported from MPXJ's Task.calculateCritical: an activity that has
+        // finished, or is 100% complete by duration, is not critical.
+        a.act_end_date.is_none()
+            && percent_complete as i32 != 100
+            && total_slack.is_some_and(|f| f <= critical_limit_hours)
     } else {
         a.total_float_hr_cnt
             .map(|f| f <= critical_limit_hours)
@@ -783,7 +792,7 @@ type DayRanges<'a> = (&'a [(u32, u32)], f64);
 
 /// A P6 calendar prepared for working-hour sums: each weekday's ranges
 /// and hours, and the exceptions by date.
-struct CalendarHours<'a> {
+pub(super) struct CalendarHours<'a> {
     week: [Vec<(u32, u32)>; 7],
     week_hours: [f64; 7],
     /// Exception ranges and their whole-day hours, by date.
@@ -822,7 +831,7 @@ fn range_seconds(ranges: &[(u32, u32)]) -> i64 {
 }
 
 impl<'a> CalendarHours<'a> {
-    fn new(cal: &'a P6Calendar) -> Self {
+    pub(super) fn new(cal: &'a P6Calendar) -> Self {
         // A calendar with no day data at all reads as a standard Mon-Fri
         // 08:00-16:00 week, the same fallback build_calendar applies.
         let no_day_data = cal.days.iter().all(|d| !d.present);
@@ -864,8 +873,13 @@ impl<'a> CalendarHours<'a> {
         }
     }
 
+    /// Whether any weekday has working time.
+    pub(super) fn week_has_work(&self) -> bool {
+        self.week.iter().any(|r| range_seconds(r) > 0)
+    }
+
     /// Ranges in force on `day`, and their whole-day hours.
-    fn day(&self, day: crate::util::MppDate) -> (&[(u32, u32)], f64) {
+    pub(super) fn day(&self, day: crate::util::MppDate) -> (&[(u32, u32)], f64) {
         match self.exceptions.get(&day) {
             Some(&(ranges, full)) => (ranges, full),
             None => {
@@ -954,14 +968,24 @@ fn working_hours_day_by_day(
 }
 
 /// [`working_hours_between`] for long spans: the full days in between are
-/// counted as whole weeks, the leftover days one by one, then corrected
-/// for the exceptions inside the span. Equal to the day-by-day sum up to
-/// floating-point rounding. `from` is before `to`.
+/// counted as whole weeks. Equal to the day-by-day sum up to floating-point
+/// rounding.
 fn working_hours_whole_weeks(
     cal: &CalendarHours,
     from_dt: crate::util::MppDateTime,
     to_dt: crate::util::MppDateTime,
 ) -> f64 {
+    working_seconds(cal, from_dt, to_dt) as f64 / 3600.0
+}
+
+/// Working seconds between two timestamps: whole weeks, then the leftover
+/// days one by one, then corrected for the exceptions inside the span.
+/// `from_dt` is not after `to_dt`.
+pub(super) fn working_seconds(
+    cal: &CalendarHours,
+    from_dt: crate::util::MppDateTime,
+    to_dt: crate::util::MppDateTime,
+) -> i64 {
     const DAY: u32 = 24 * 3600;
     let (from, to) = (from_dt.date, to_dt.date);
     let clipped_seconds = |ranges: &[(u32, u32)], lo: u32, hi: u32| -> i64 {
@@ -974,12 +998,11 @@ fn working_hours_whole_weeks(
             .sum()
     };
     if from == to {
-        let seconds = clipped_seconds(
+        return clipped_seconds(
             cal.day(from).0,
             from_dt.seconds_since_midnight,
             to_dt.seconds_since_midnight,
         );
-        return seconds as f64 / 3600.0;
     }
     let mut total =
         clipped_seconds(cal.day(from).0, from_dt.seconds_since_midnight, DAY).saturating_add(
@@ -993,8 +1016,7 @@ fn working_hours_whole_weeks(
         let day = first_leftover.plus_days(offset);
         total = total.saturating_add(range_seconds(&cal.week[weekday_index(day)]));
     }
-    total = total.saturating_add(cal.exception_delta(from, to));
-    total as f64 / 3600.0
+    total.saturating_add(cal.exception_delta(from, to))
 }
 
 /// Alphanumeric ("natural") string ordering: digit runs compare as

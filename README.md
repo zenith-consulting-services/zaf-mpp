@@ -29,6 +29,10 @@ resources, resource assignments, baselines 0 through 10 (for P6, baseline
 planned-attributes baseline strategy), calendar working time
 including exceptions, and MPP14 task custom fields.
 
+P6 usually leaves float out of a PMXML file. It is then calculated from
+the remaining early and late dates in the file, as MPXJ does. Nothing is
+rescheduled: an activity without those dates has no float.
+
 Task custom fields (`Task::custom_fields`) are Text1-30, Start1-10,
 Finish1-10, Number1-20, Date1-10, Duration1-10, Cost1-10, Flag1-20 and
 Outline Code1-10, each with the alias the user gave the field. Only

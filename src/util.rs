@@ -222,6 +222,13 @@ pub(crate) fn sort_dedup_keep_last<T, K: Ord>(items: &mut Vec<T>, key: impl Fn(&
     sort_dedup_keep_first(items, key);
 }
 
+/// The `N` bytes at `offset`, or `None` if they are not all inside `data`.
+/// Offsets come from the file, so the end is computed with a checked add.
+fn bytes_at<const N: usize>(data: &[u8], offset: usize) -> Option<[u8; N]> {
+    let end = offset.checked_add(N)?;
+    data.get(offset..end)?.try_into().ok()
+}
+
 /// Ported from `MPPUtility.getByte`.
 pub fn get_byte(data: &[u8], offset: usize) -> u8 {
     data.get(offset).copied().unwrap_or(0)
@@ -230,33 +237,17 @@ pub fn get_byte(data: &[u8], offset: usize) -> u8 {
 /// Ported from `ByteArrayHelper.getShort`: little-endian i16, widened to i32
 /// as MPXJ's helper returns an `int`.
 pub fn get_short(data: &[u8], offset: usize) -> i32 {
-    if offset + 2 > data.len() {
-        return 0;
-    }
-    i16::from_le_bytes([data[offset], data[offset + 1]]) as i32
+    bytes_at(data, offset).map_or(0, i16::from_le_bytes) as i32
 }
 
 /// Ported from `ByteArrayHelper.getInt`: little-endian i32.
 pub fn get_int(data: &[u8], offset: usize) -> i32 {
-    if offset + 4 > data.len() {
-        return 0;
-    }
-    i32::from_le_bytes([
-        data[offset],
-        data[offset + 1],
-        data[offset + 2],
-        data[offset + 3],
-    ])
+    bytes_at(data, offset).map_or(0, i32::from_le_bytes)
 }
 
 /// Ported from `ByteArrayHelper.getLong`: little-endian i64.
 pub fn get_long(data: &[u8], offset: usize) -> i64 {
-    if offset + 8 > data.len() {
-        return 0;
-    }
-    let mut buf = [0u8; 8];
-    buf.copy_from_slice(&data[offset..offset + 8]);
-    i64::from_le_bytes(buf)
+    bytes_at(data, offset).map_or(0, i64::from_le_bytes)
 }
 
 /// Ported from `MPPUtility.getDouble`: little-endian f64, NaN mapped to 0.0
@@ -276,11 +267,7 @@ pub fn get_double(data: &[u8], offset: usize) -> f64 {
 /// bytes in that stored order, still useful as an opaque identifier.
 /// Returns `None` if the bytes are all-zero or out of range, matching MPXJ.
 pub fn get_guid(data: &[u8], offset: usize) -> Option<[u8; 16]> {
-    if data.len() < offset + 16 {
-        return None;
-    }
-    let mut buf = [0u8; 16];
-    buf.copy_from_slice(&data[offset..offset + 16]);
+    let buf: [u8; 16] = bytes_at(data, offset)?;
     if buf.iter().all(|&b| b == 0) {
         None
     } else {
@@ -322,7 +309,7 @@ pub fn get_duration_millis(data: &[u8], offset: usize) -> i64 {
 /// epoch and a non-zero seconds component are treated as "not available",
 /// matching MPXJ's heuristic for distinguishing real dates from `NA`.
 pub fn get_timestamp(data: &[u8], offset: usize) -> Option<MppDateTime> {
-    let days = get_short(data, offset + 2) as i64 & 0xFFFF;
+    let days = get_short(data, offset.checked_add(2)?) as i64 & 0xFFFF;
     if days <= 1 || days == 65535 {
         return None;
     }
@@ -1013,5 +1000,38 @@ mod tests {
         assert_eq!(duration_as_std(10).as_millis(), 60_000);
         // Negative raw values still produce a non-negative std MppDuration.
         assert_eq!(duration_as_std(-10).as_millis(), 60_000);
+    }
+
+    #[test]
+    fn readers_return_absent_for_any_offset_outside_the_data() {
+        let data = [0x11u8; 32];
+        let near_max = (0..20).map(|n| usize::MAX - n);
+        for offset in near_max.chain([31, 32, 33, 65534]) {
+            assert_eq!(get_int(&data, offset), 0, "{offset}");
+            assert_eq!(get_long(&data, offset), 0, "{offset}");
+            assert_eq!(get_double(&data, offset), 0.0, "{offset}");
+            assert_eq!(get_short(&data, offset), 0, "{offset}");
+            assert_eq!(get_guid(&data, offset), None, "{offset}");
+            assert_eq!(get_timestamp(&data, offset), None, "{offset}");
+            assert_eq!(get_date(&data, offset), Some(EPOCH_DATE), "{offset}");
+            assert_eq!(get_time_seconds(&data, offset), 0, "{offset}");
+            assert_eq!(get_duration_millis(&data, offset), 0, "{offset}");
+        }
+        for offset in [32, 33, 65534, usize::MAX - 1, usize::MAX] {
+            assert_eq!(get_byte(&data, offset), 0);
+            assert_eq!(get_string(&data, offset), "");
+            assert_eq!(get_unicode_string(&data, offset), "");
+            assert_eq!(get_unicode_string_max(&data, offset, 4), "");
+        }
+    }
+
+    #[test]
+    fn readers_read_values_that_end_at_the_last_byte() {
+        let data = [0x11u8; 16];
+        assert_eq!(get_short(&data, 14), 0x1111);
+        assert_eq!(get_int(&data, 12), 0x1111_1111);
+        assert_eq!(get_long(&data, 8), 0x1111_1111_1111_1111);
+        assert_eq!(get_guid(&data, 0), Some([0x11; 16]));
+        assert!(get_timestamp(&data, 12).is_some());
     }
 }

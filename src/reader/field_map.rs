@@ -93,7 +93,10 @@ impl FieldMap {
         for i in 0..count {
             let base = i * 28;
             let mask = get_int(data, base);
-            let data_block_offset = get_short(data, base + 4);
+            // Unsigned, as in MPXJ, whose `getShort` never returns a
+            // negative value: 0xFFFF means "no fixed offset", and any other
+            // value past the end of the record reads as an absent value.
+            let data_block_offset = get_short(data, base + 4) & 0xFFFF;
             let type_value = get_int(data, base + 12);
             let category = get_short(data, base + 20);
             // The upper bits of type_value are a field-class tag (e.g.
@@ -106,7 +109,7 @@ impl FieldMap {
                 0x0B => Some(FieldLoc::Meta { block: 0, mask }),
                 0x64 => Some(FieldLoc::Meta { block: 1, mask }),
                 _ => {
-                    if data_block_offset != -1 {
+                    if data_block_offset != 0xFFFF {
                         if data_block_offset < last_offset {
                             block_index += 1;
                         }
@@ -308,5 +311,29 @@ mod tests {
         };
         assert_eq!(map.fixed(100, 0, 0), (0, 50));
         assert_eq!(map.fixed(101, 0, 0), (1, 10));
+    }
+
+    #[test]
+    fn fixed_offsets_are_unsigned() {
+        // As in MPXJ: only 0xFFFF means "no fixed offset". Any other value
+        // is a position, here past the end of any record, and does not
+        // start a new block (a lower offset after it does).
+        let mut data = Vec::new();
+        data.extend_from_slice(&entry(0, 50, 100, 0));
+        data.extend_from_slice(&entry(0, -2, 101, 0));
+        data.extend_from_slice(&entry(0, 10, 102, 0));
+        data.extend_from_slice(&entry(0, i16::MIN, 103, 0));
+
+        let entries = FieldMap::parse(&data, &[100, 101, 102, 103]);
+        let map = FieldMap {
+            entries,
+            wanted: Vec::new(),
+        };
+        assert_eq!(map.fixed(100, 9, 9), (0, 50));
+        assert_eq!(map.fixed(101, 9, 9), (0, 65534));
+        assert_eq!(map.fixed(102, 9, 9), (1, 10));
+        assert_eq!(map.fixed(103, 9, 9), (1, 32768));
+        let record = [0xFFu8; 110];
+        assert_eq!(get_int(&record, map.fixed(101, 9, 9).1), 0);
     }
 }

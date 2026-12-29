@@ -24,7 +24,8 @@ impl CompObj {
         let mut r = ByteReader::new(data);
         r.skip(28)?;
 
-        let name_len = r.read_i32_le()? as usize;
+        let name_len = usize::try_from(r.read_i32_le()?)
+            .map_err(|_| corrupt("negative application name length"))?;
         let application_name = r.read_nul_terminated_str(name_len)?;
 
         let mut application_version = None;
@@ -101,24 +102,29 @@ impl<'a> ByteReader<'a> {
     }
 
     pub(crate) fn skip(&mut self, n: usize) -> MppResult<()> {
-        if self.pos + n > self.data.len() {
-            return Err(corrupt(format!(
+        match self.pos.checked_add(n) {
+            Some(end) if end <= self.data.len() => {
+                self.pos = end;
+                Ok(())
+            }
+            _ => Err(corrupt(format!(
                 "unexpected end of stream skipping {n} bytes at {}",
                 self.pos
-            )));
+            ))),
         }
-        self.pos += n;
-        Ok(())
     }
 
     pub(crate) fn read_bytes(&mut self, n: usize) -> MppResult<&'a [u8]> {
-        if self.pos + n > self.data.len() {
-            return Err(corrupt(format!(
-                "unexpected end of stream reading {n} bytes at {}",
-                self.pos
-            )));
-        }
-        let slice = &self.data[self.pos..self.pos + n];
+        let slice = self
+            .pos
+            .checked_add(n)
+            .and_then(|end| self.data.get(self.pos..end))
+            .ok_or_else(|| {
+                corrupt(format!(
+                    "unexpected end of stream reading {n} bytes at {}",
+                    self.pos
+                ))
+            })?;
         self.pos += n;
         Ok(slice)
     }
@@ -238,5 +244,27 @@ mod tests {
         let compobj = CompObj::parse(&data).unwrap();
         assert_eq!(compobj.application_name, "");
         assert_eq!(compobj.application_version, None);
+    }
+
+    #[test]
+    fn negative_application_name_length_is_corrupt() {
+        for len in [-1, -32, i32::MIN] {
+            let mut data = vec![0u8; 28];
+            data.extend_from_slice(&le32(len));
+            data.extend_from_slice(b"Microsoft Project 14.0\0");
+            assert!(CompObj::parse(&data).is_err(), "length {len}");
+        }
+    }
+
+    #[test]
+    fn reader_refuses_lengths_that_overflow() {
+        let data = [0u8; 8];
+        let mut r = ByteReader::new(&data);
+        r.skip(4).unwrap();
+        for n in [usize::MAX, usize::MAX - 3] {
+            assert!(r.skip(n).is_err());
+            assert!(r.read_bytes(n).is_err());
+        }
+        assert_eq!(r.read_bytes(4).unwrap().len(), 4);
     }
 }

@@ -74,12 +74,11 @@ pub(crate) fn strip(text: &str) -> String {
                         _ => {}
                     },
                     Control::Symbol('\'') => {
-                        if i + 2 <= bytes.len() {
-                            if let Ok(byte) = u8::from_str_radix(&text[i..i + 2], 16) {
-                                out.push(cp1252_to_char(byte));
-                            }
-                            i += 2;
+                        let (byte, len) = read_hex_escape(&text[i..]);
+                        if let Some(byte) = byte {
+                            out.push(cp1252_to_char(byte));
                         }
+                        i += len;
                     }
                     Control::Symbol(c @ ('\\' | '{' | '}')) => out.push(c),
                     Control::Symbol(_) => {}
@@ -149,6 +148,34 @@ fn cp1252_to_char(byte: u8) -> char {
         // byte agrees with Latin-1.
         other => other as char,
     }
+}
+
+/// Decode the digits of a `\'XX` hex escape at the start of `rest`, the text
+/// just after the `\'`. Returns the byte, if any, and the length consumed,
+/// which always ends on a character boundary.
+///
+/// As in the RTF parser MPXJ uses (rtfparserkit, `RawRtfParser`), a single
+/// digit followed by a backslash stands for that digit alone. That parser
+/// rejects the whole text for any other malformed escape; here only the
+/// escape is dropped: up to two characters, stopping before a backslash or
+/// brace so that the markup after it is still read.
+fn read_hex_escape(rest: &str) -> (Option<u8>, usize) {
+    let mut value = 0;
+    let mut digits = 0;
+    let mut len = 0;
+    for c in rest.chars().take(2) {
+        if matches!(c, '\\' | '{' | '}') {
+            break;
+        }
+        len += c.len_utf8();
+        if let Some(digit) = c.to_digit(16) {
+            value = value * 16 + digit;
+            digits += 1;
+        }
+    }
+    let valid = digits == 2 || (digits == 1 && len == 1 && rest[len..].starts_with('\\'));
+    let byte = u8::try_from(value).ok().filter(|_| valid);
+    (byte, len)
 }
 
 /// Parse one control word or control symbol starting at `data[0] == b'\\'`.
@@ -278,5 +305,48 @@ mod tests {
         // special-case; it should simply be dropped, not appear literally.
         let rtf = "{\\rtf1 a\\~b}";
         assert_eq!(strip(rtf), "ab");
+    }
+
+    #[test]
+    fn malformed_hex_escape_with_a_multi_byte_character_is_dropped() {
+        assert_eq!(strip("{\\rtf1 x\\'a\u{e9}y}"), "xy");
+        assert_eq!(strip("{\\rtf1 x\\'\u{e9}ay}"), "xy");
+        assert_eq!(strip("{\\rtf1 x\\'\u{e9}\u{e9}y}"), "xy");
+        assert_eq!(strip("{\\rtf1 x\\'a\u{20ac}"), "x");
+        assert_eq!(strip("{\\rtf1 x\\'\u{e9}"), "x");
+    }
+
+    #[test]
+    fn single_hex_digit_before_a_backslash_is_that_digit() {
+        // As in rtfparserkit: `\'4` is 0x04 and the next escape is intact.
+        assert_eq!(strip(r"{\rtf1 \'41\'4\'42}"), "A\u{4}B");
+    }
+
+    #[test]
+    fn malformed_hex_escape_keeps_the_markup_after_it() {
+        assert_eq!(strip(r"{\rtf1 a\'zzb}"), "ab");
+        // A sign is not a hex digit.
+        assert_eq!(strip(r"{\rtf1 a\'+5b}"), "ab");
+        assert_eq!(strip(r"{\rtf1 a\'\par b}"), "a\nb");
+        assert_eq!(strip(r"{\rtf1 {\info {x\'4}}b}"), "b");
+        assert_eq!(strip(r"{\rtf1 a\'"), "a");
+    }
+
+    #[test]
+    fn no_escape_position_splits_a_character() {
+        // Every control form next to one, two, three and four byte
+        // characters, at every truncation point.
+        let wide = ["a", "\u{e9}", "\u{20ac}", "\u{1f600}"];
+        for lead in ["\\'", "\\'4", "\\u233", "\\u-1", "\\", "\\b", "\\fonttbl"] {
+            for first in wide {
+                for second in wide {
+                    let text = format!("{{\\rtf1 {lead}{first}{second}\\'{second}}}");
+                    for (end, _) in text.char_indices() {
+                        let _ = strip(&text[..end]);
+                    }
+                    let _ = strip(&text);
+                }
+            }
+        }
     }
 }

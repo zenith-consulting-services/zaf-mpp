@@ -90,6 +90,7 @@ impl<F: Read + Seek> OleContainer<F> {
 pub(crate) struct SliceContainer<'a> {
     ole: OleContainer<Cursor<&'a [u8]>>,
     direct: Option<direct::DirectReader<'a>>,
+    len: usize,
 }
 
 impl<'a> SliceContainer<'a> {
@@ -98,7 +99,13 @@ impl<'a> SliceContainer<'a> {
         Ok(SliceContainer {
             ole,
             direct: direct::DirectReader::new(bytes),
+            len: bytes.len(),
         })
+    }
+
+    /// Size of the whole document in bytes.
+    pub(crate) fn len(&self) -> usize {
+        self.len
     }
 
     /// Stream contents, borrowed from the input where possible. Same

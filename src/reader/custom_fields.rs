@@ -28,6 +28,7 @@
 //! - Aliases are under Props key `CUSTOM_FIELDS` in `TBkndTask/Props`.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 
 use super::field_map::{FieldMap, Location};
 use crate::container::fixed_data::FixedData;
@@ -36,6 +37,7 @@ use crate::container::props::Props;
 use crate::container::var2_data::{EntityVars, Var2Data};
 use crate::container::var_meta::VarMeta;
 use crate::container::SliceContainer;
+use crate::error::{MppError, MppResult};
 use crate::model::{CustomField, CustomFieldValue};
 use crate::util::{
     duration_from_raw, get_date, get_double, get_duration_time_units, get_guid, get_int, get_short,
@@ -70,6 +72,51 @@ const TEXT_VALUE_LENGTH: usize = 512;
 /// The longest outline code path followed, in levels. MPXJ recurses
 /// without a limit; this keeps a cyclic parent chain finite.
 const MAX_CODE_LEVELS: usize = 64;
+
+/// Bytes of custom field text a file may produce for each byte of its own
+/// size, and on top of that whatever its size.
+///
+/// One alias, lookup table value or outline code level is stored once but
+/// repeated by every value that uses it. This keeps the output, and the
+/// memory it takes, in proportion to the file. No file in the MPXJ corpus
+/// has more than 0.01 bytes per byte.
+const TEXT_PER_FILE_BYTE: usize = 16;
+const TEXT_ALLOWANCE: usize = 1024 * 1024;
+
+/// Counts the custom field text read from one file: every alias and every
+/// text or outline code value.
+struct TextBudget {
+    used: Cell<usize>,
+    limit: usize,
+}
+
+impl TextBudget {
+    fn for_file(len: usize) -> TextBudget {
+        TextBudget {
+            used: Cell::new(0),
+            limit: len
+                .saturating_mul(TEXT_PER_FILE_BYTE)
+                .saturating_add(TEXT_ALLOWANCE),
+        }
+    }
+
+    /// Refuse `bytes` more of text if they are over the limit, without
+    /// counting them.
+    fn check(&self, bytes: usize) -> MppResult<usize> {
+        match self.used.get().checked_add(bytes) {
+            Some(total) if total <= self.limit => Ok(total),
+            _ => Err(MppError::OutputTooLarge {
+                context: "custom field text",
+                limit: self.limit,
+            }),
+        }
+    }
+
+    fn charge(&self, bytes: usize) -> MppResult<()> {
+        self.used.set(self.check(bytes)?);
+        Ok(())
+    }
+}
 
 /// `MPPUtility.getShort`, which is unsigned.
 fn get_unsigned_short(data: &[u8], offset: usize) -> i32 {
@@ -165,18 +212,21 @@ pub(super) struct TaskCustomFields<'a> {
     /// Outline Code1-10: name, and where its value reference is.
     outline_codes: Vec<(Named, Location)>,
     values: ValueTable<'a>,
+    budget: TextBudget,
 }
 
 impl<'a> TaskCustomFields<'a> {
     /// Reads the aliases and the shared value table. Neither is required:
     /// when one is missing or unreadable, fields have no alias, or values
-    /// that refer to the table are left out.
+    /// that refer to the table are left out. Fails only if the aliases are
+    /// over the file's text limit.
     pub fn new(
         container: &mut SliceContainer<'a>,
         project_dir: &str,
         field_map: &FieldMap,
         application_version: u32,
-    ) -> TaskCustomFields<'a> {
+    ) -> MppResult<TaskCustomFields<'a>> {
+        let budget = TextBudget::for_file(container.len());
         let task_props = format!("{project_dir}/TBkndTask/Props");
         let aliases = if container.stream_exists(&task_props) {
             container
@@ -185,8 +235,9 @@ impl<'a> TaskCustomFields<'a> {
                 .and_then(|bytes| {
                     Props::parse(&bytes)
                         .byte_array(CUSTOM_FIELDS)
-                        .map(parse_aliases)
+                        .map(|data| parse_aliases(data, &budget))
                 })
+                .transpose()?
                 .unwrap_or_default()
         } else {
             Vec::new()
@@ -246,42 +297,51 @@ impl<'a> TaskCustomFields<'a> {
 
         let values = ValueTable::read(container, project_dir, application_version);
 
-        TaskCustomFields {
+        Ok(TaskCustomFields {
             fields,
             flags,
             outline_codes,
             values,
-        }
+            budget,
+        })
     }
 
     /// The custom fields of one task that have a value. `data` and `data2`
-    /// are its two fixed-data blocks, `meta` its FixedMeta record.
+    /// are its two fixed-data blocks, `meta` its FixedMeta record. Fails if
+    /// the file's text limit is passed.
     pub fn read(
         &self,
         vars: &EntityVars<'_, '_>,
         data: &[u8],
         data2: &[u8],
         meta: &[u8],
-    ) -> Vec<CustomField> {
+    ) -> MppResult<Vec<CustomField>> {
         let mut out = Vec::new();
         let mut push = |name: &str, alias: &Option<String>, value: CustomFieldValue| {
+            let text = match &value {
+                CustomFieldValue::Text(s) | CustomFieldValue::OutlineCode(s) => s.len(),
+                _ => 0,
+            };
+            self.budget.charge(text)?;
+            self.budget.charge(alias.as_ref().map_or(0, String::len))?;
             out.push(CustomField {
                 field: name.to_string(),
                 alias: alias.clone(),
                 value,
             });
+            MppResult::Ok(())
         };
 
         for spec in &self.fields {
             if let Some(value) = self.value(spec, vars, data, data2) {
-                push(&spec.name, &spec.alias, value);
+                push(&spec.name, &spec.alias, value)?;
             }
         }
 
         // `MppBitFlag.setValue`.
         for (named, (offset, mask)) in &self.flags {
             if get_int(meta, *offset) & mask != 0 {
-                push(&named.name, &named.alias, CustomFieldValue::Flag(true));
+                push(&named.name, &named.alias, CustomFieldValue::Flag(true))?;
             }
         }
 
@@ -289,19 +349,19 @@ impl<'a> TaskCustomFields<'a> {
             let Location::Var { key } = *location else {
                 continue; // MPXJ reads outline codes from var data only
             };
-            if let Some(path) = vars
-                .byte_array(key)
-                .and_then(|bytes| self.values.outline_code(bytes))
-            {
+            let Some(bytes) = vars.byte_array(key) else {
+                continue;
+            };
+            if let Some(path) = self.values.outline_code(bytes, &self.budget)? {
                 push(
                     &named.name,
                     &named.alias,
                     CustomFieldValue::OutlineCode(path),
-                );
+                )?;
             }
         }
 
-        out
+        Ok(out)
     }
 
     fn value(
@@ -444,13 +504,17 @@ fn flag_bits(application_version: u32) -> [(usize, i32); 20] {
 /// Aliases of task fields, by legacy ID: the alias part of
 /// `CustomFieldReader14.process`. Only the IDs of fields this module
 /// reports are kept, one alias each (the last, as MPXJ's map keeps).
-fn parse_aliases(data: &[u8]) -> Vec<(i32, String)> {
+///
+/// Entries can share one string, so each is counted in `budget`, and only
+/// the ones kept are decoded.
+fn parse_aliases(data: &[u8], budget: &TextBudget) -> MppResult<Vec<(i32, String)>> {
     let mut wanted: Vec<i32> = GROUPS.iter().flat_map(|g| g.2.iter().copied()).collect();
     wanted.extend(id::FLAG);
     wanted.extend(id::OUTLINE_CODE);
     wanted.sort_unstable();
 
-    let mut aliases: Vec<(i32, String)> = Vec::new();
+    // Offset of each field's alias.
+    let mut found: Vec<(i32, usize)> = Vec::new();
     let block_size = get_int(data, 0) as i64;
     let count = get_int(data, 8);
     let mut offset = 12usize;
@@ -468,16 +532,24 @@ fn parse_aliases(data: &[u8]) -> Vec<(i32, String)> {
         if alias_offset < 0 || alias_offset >= data.len() as i64 {
             continue;
         }
-        let alias = get_unicode_string(data, alias_offset as usize);
-        if alias.is_empty() {
+        let alias_offset = alias_offset as usize;
+        // An empty string: its first character is the terminator.
+        if get_short(data, alias_offset) == 0 {
             continue;
         }
-        match aliases.binary_search_by_key(&legacy_id, |e| e.0) {
-            Ok(i) => aliases[i].1 = alias,
-            Err(i) => aliases.insert(i, (legacy_id, alias)),
+        match found.binary_search_by_key(&legacy_id, |e| e.0) {
+            Ok(i) => found[i].1 = alias_offset,
+            Err(i) => found.insert(i, (legacy_id, alias_offset)),
         }
     }
-    aliases
+
+    let mut aliases = Vec::with_capacity(found.len());
+    for (legacy_id, alias_offset) in found {
+        let alias = get_unicode_string(data, alias_offset);
+        budget.charge(alias.len())?;
+        aliases.push((legacy_id, alias));
+    }
+    Ok(aliases)
 }
 
 /// One value in the shared table (`CustomFieldValueItem`). Its data is
@@ -691,22 +763,32 @@ impl<'a> ValueTable<'a> {
     /// An outline code value: a reference into this table, resolved to the
     /// path from the root, or else a bare unique ID whose own text is the
     /// value. Ported from `MPP14Reader.getCustomFieldOutlineCodeValue`.
-    fn outline_code(&self, bytes: &[u8]) -> Option<String> {
+    fn outline_code(&self, bytes: &[u8], budget: &TextBudget) -> MppResult<Option<String>> {
         let unique_id = get_int(bytes, 2);
         let value = if get_short(bytes, 0) & 0xFF00 != OUTLINE_CODE_LIST_MASK {
             self.var2().unicode_string(unique_id, VALUE_LIST_VALUE)
         } else {
-            self.path(unique_id)
-        }?;
-        (!value.is_empty()).then_some(value)
+            self.path(unique_id, budget)?
+        };
+        Ok(value.filter(|v| !v.is_empty()))
     }
 
     /// The text of `unique_id` prefixed by its ancestors' text, levels
     /// joined with ".". An ancestor that is missing or not text ends the
     /// path there; so does one that is its own parent, or the root (0).
-    fn path(&self, unique_id: i32) -> Option<String> {
-        let leaf = self.by_id(unique_id)?;
-        let mut levels = vec![self.text(leaf)?];
+    ///
+    /// Fails, before joining them, if the levels are longer than what is
+    /// left of `budget`; the caller counts the path itself.
+    fn path(&self, unique_id: i32, budget: &TextBudget) -> MppResult<Option<String>> {
+        let Some(leaf) = self.by_id(unique_id) else {
+            return Ok(None);
+        };
+        let Some(text) = self.text(leaf) else {
+            return Ok(None);
+        };
+        let mut len = text.len();
+        budget.check(len)?;
+        let mut levels = vec![text];
         let mut next = leaf.parent_unique_id;
         while next != 0 && levels.len() < MAX_CODE_LEVELS {
             let Some(item) = self.by_id(next) else {
@@ -715,6 +797,8 @@ impl<'a> ValueTable<'a> {
             let Some(level) = self.text(item) else {
                 break;
             };
+            len += level.len();
+            budget.check(len)?;
             levels.push(level);
             if item.parent_unique_id == next {
                 break;
@@ -730,7 +814,7 @@ impl<'a> ValueTable<'a> {
             }
             path.push_str(level);
         }
-        Some(path)
+        Ok(Some(path))
     }
 }
 
@@ -767,6 +851,14 @@ mod tests {
         data
     }
 
+    fn no_limit() -> TextBudget {
+        TextBudget::for_file(usize::MAX)
+    }
+
+    fn aliases_of(data: &[u8]) -> Vec<(i32, String)> {
+        parse_aliases(data, &no_limit()).expect("no limit")
+    }
+
     #[test]
     fn aliases_keep_task_fields_this_module_reports() {
         let data = alias_block(&[
@@ -777,7 +869,7 @@ mod tests {
             (TASK_FIELD_BASE | 51, "Trade 2"), // the later alias wins
         ]);
         assert_eq!(
-            parse_aliases(&data),
+            aliases_of(&data),
             vec![(51, "Trade 2".to_string()), (416, "Phase".to_string())]
         );
     }
@@ -788,14 +880,14 @@ mod tests {
         // A huge count and block size stop at the end of the data.
         data[0..4].copy_from_slice(&i32::MAX.to_le_bytes());
         data[8..12].copy_from_slice(&i32::MAX.to_le_bytes());
-        assert_eq!(parse_aliases(&data), vec![(51, "Trade".to_string())]);
+        assert_eq!(aliases_of(&data), vec![(51, "Trade".to_string())]);
         // Offsets out of range are skipped.
         data[16..20].copy_from_slice(&(-100i32).to_le_bytes());
-        assert!(parse_aliases(&data).is_empty());
+        assert!(aliases_of(&data).is_empty());
         data[16..20].copy_from_slice(&i32::MAX.to_le_bytes());
-        assert!(parse_aliases(&data).is_empty());
+        assert!(aliases_of(&data).is_empty());
         for len in 0..data.len() {
-            let _ = parse_aliases(&data[..len]);
+            let _ = aliases_of(&data[..len]);
         }
     }
 
@@ -868,7 +960,10 @@ mod tests {
     #[test]
     fn outline_code_paths_follow_parents() {
         let t = table();
-        let code = |uid| t.outline_code(&reference(0x0701, uid));
+        let code = |uid| {
+            t.outline_code(&reference(0x0701, uid), &no_limit())
+                .unwrap()
+        };
         assert_eq!(code(1).as_deref(), Some("A"));
         assert_eq!(code(2).as_deref(), Some("A.B"));
         // Its own parent: MPXJ repeats it once, then stops.
@@ -876,14 +971,22 @@ mod tests {
         assert_eq!(code(4).as_deref(), Some("D"));
         assert_eq!(code(99), None);
         // Not a reference: the unique ID's own text, without its parents.
-        assert_eq!(t.outline_code(&reference(0x0001, 2)).as_deref(), Some("B"));
+        assert_eq!(
+            t.outline_code(&reference(0x0001, 2), &no_limit())
+                .unwrap()
+                .as_deref(),
+            Some("B")
+        );
     }
 
     #[test]
     fn outline_code_cycles_end() {
         let mut t = table();
         t.items[0].parent_unique_id = 2; // 1 -> 2 -> 1 -> ...
-        let path = t.outline_code(&reference(0x0701, 2)).unwrap();
+        let path = t
+            .outline_code(&reference(0x0701, 2), &no_limit())
+            .unwrap()
+            .unwrap();
         assert_eq!(path.split('.').count(), MAX_CODE_LEVELS);
     }
 
@@ -902,6 +1005,39 @@ mod tests {
             );
             assert_eq!(Item::read(&fixed, &[], version).value_type, -1);
         }
+    }
+
+    #[test]
+    fn text_is_limited_in_proportion_to_the_file() {
+        let budget = TextBudget::for_file(1000);
+        assert_eq!(budget.limit, 16 * 1000 + 1024 * 1024);
+        budget.charge(budget.limit - 1).unwrap();
+        budget.charge(1).unwrap();
+        budget.charge(0).unwrap();
+        assert_eq!(budget.charge(1).unwrap_err().kind(), "output_too_large");
+        assert!(budget.charge(usize::MAX).is_err());
+        assert_eq!(TextBudget::for_file(usize::MAX).limit, usize::MAX);
+    }
+
+    #[test]
+    fn aliases_and_paths_stop_at_the_limit() {
+        let limit = |limit| TextBudget {
+            used: Cell::new(0),
+            limit,
+        };
+        let data = alias_block(&[
+            (TASK_FIELD_BASE | 51, "Trade"),
+            (TASK_FIELD_BASE | 51, "Zone"), // replaces "Trade", which is not counted
+            (TASK_FIELD_BASE | 54, "Phase"),
+        ]);
+        assert_eq!(parse_aliases(&data, &limit(9)).unwrap().len(), 2);
+        assert!(parse_aliases(&data, &limit(8)).is_err());
+
+        let mut t = table();
+        t.items[0].parent_unique_id = 2; // 64 levels of one letter
+        let code = |max| t.outline_code(&reference(0x0701, 2), &limit(max));
+        assert!(code(MAX_CODE_LEVELS).unwrap().is_some());
+        assert!(code(MAX_CODE_LEVELS - 1).is_err());
     }
 
     #[test]

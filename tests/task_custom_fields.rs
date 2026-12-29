@@ -431,7 +431,8 @@ fn corrupted_custom_field_streams_never_panic() {
 }
 
 // ---------------------------------------------------------------------
-// Values in the shared table with large unique IDs.
+// Values in the shared table with large unique IDs, and text shared by many
+// values.
 // ---------------------------------------------------------------------
 
 const OUTLINE_CODE_DIR: &str = "/   114/TBkndOutlCode";
@@ -493,5 +494,155 @@ fn value_ids_are_unsigned() {
             )],
             "id {id}"
         );
+    }
+}
+
+/// `len` UTF-16 units of text and a terminator.
+fn long_text(len: usize) -> Vec<u8> {
+    let mut bytes = b"x\0".repeat(len);
+    bytes.extend_from_slice(&[0, 0]);
+    bytes
+}
+
+/// The outline code file with every value in the shared table naming one
+/// long text, and values 1 and 2 each other's parent.
+fn long_outline_paths(file: &[u8], len: usize) -> Vec<u8> {
+    let meta = read_stream(file, &format!("{OUTLINE_CODE_DIR}/FixedMeta"));
+    let mut fixed = read_stream(file, &format!("{OUTLINE_CODE_DIR}/FixedData"));
+    let mut var_meta = read_stream(file, &format!("{OUTLINE_CODE_DIR}/VarMeta"));
+    let mut var_data = read_stream(file, &format!("{OUTLINE_CODE_DIR}/Var2Data"));
+    let text = long_text(len);
+    let at = var_data.len() as i32;
+    var_data.extend_from_slice(&(text.len() as i32).to_le_bytes());
+    var_data.extend_from_slice(&text);
+    for pos in (24..var_meta.len() - 11).step_by(12) {
+        put(&mut var_meta, pos + 4, &at.to_le_bytes());
+    }
+    let records: Vec<usize> = (16..meta.len() - 9)
+        .step_by(10)
+        .map(|at| i32_at(&meta, at + 4) as usize)
+        .filter(|at| at + 12 <= fixed.len())
+        .collect();
+    for at in records {
+        if fixed[at + 4..at + 6] == [1, 0] {
+            put(&mut fixed, at + 10, &[2, 0]);
+        }
+    }
+    with_streams(
+        file,
+        &[
+            (&format!("{OUTLINE_CODE_DIR}/VarMeta"), &var_meta),
+            (&format!("{OUTLINE_CODE_DIR}/Var2Data"), &var_data),
+            (&format!("{OUTLINE_CODE_DIR}/FixedData"), &fixed),
+        ],
+    )
+}
+
+/// The flags file with one long alias shared by every flag and text field,
+/// and every one of them set on every task.
+fn long_aliases(file: &[u8], len: usize) -> Vec<u8> {
+    const FLAGS: [i32; 20] = [
+        72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301,
+    ];
+    const TEXTS: [i32; 30] = [
+        51, 54, 57, 60, 63, 66, 67, 68, 69, 70, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326,
+        327, 328, 329, 330, 331, 332, 333, 334, 335, 336,
+    ];
+    let count = (FLAGS.len() + TEXTS.len()) as i32;
+    let mut aliases = vec![0u8; 12];
+    for id in FLAGS.into_iter().chain(TEXTS) {
+        aliases.extend_from_slice(&(0x0B40_0000 | id).to_le_bytes());
+        // Stored offsets are 4 less than the real ones.
+        aliases.extend_from_slice(&(12 + 8 * count - 4).to_le_bytes());
+    }
+    aliases.extend_from_slice(&long_text(len));
+    let size = (aliases.len() as i32).to_le_bytes();
+    put(&mut aliases, 0, &size);
+    put(&mut aliases, 8, &count.to_le_bytes());
+
+    let mut props = vec![0u8; 16];
+    put(&mut props, 12, &1i16.to_le_bytes());
+    props.extend_from_slice(&size);
+    props.extend_from_slice(&71_303_169i32.to_le_bytes());
+    props.extend_from_slice(&[0u8; 4]);
+    props.extend_from_slice(&aliases);
+
+    let mut meta = read_stream(file, &format!("{TASK_DIR}/FixedMeta"));
+    for record in (16..meta.len() - 46).step_by(47) {
+        for at in [24, 25, 33, 34] {
+            meta[record + at] = 0xFF;
+        }
+    }
+
+    // One short text, named by every text field of every task.
+    let mut var_meta = read_stream(file, &format!("{TASK_DIR}/VarMeta"));
+    let mut var_data = read_stream(file, &format!("{TASK_DIR}/Var2Data"));
+    let at = var_data.len() as i32;
+    let text = long_text(1);
+    var_data.extend_from_slice(&(text.len() as i32).to_le_bytes());
+    var_data.extend_from_slice(&text);
+    let entries = i32_at(&var_meta, 8) as usize;
+    let mut tasks: Vec<i32> = (0..entries)
+        .map(|i| i32_at(&var_meta, 24 + i * 12))
+        .collect();
+    tasks.sort_unstable();
+    tasks.dedup();
+    var_meta.truncate(24 + entries * 12);
+    for &task in &tasks {
+        for id in TEXTS {
+            var_meta.extend_from_slice(&task.to_le_bytes());
+            var_meta.extend_from_slice(&at.to_le_bytes());
+            var_meta.extend_from_slice(&(id as i16).to_le_bytes());
+            var_meta.extend_from_slice(&[0, 0]);
+        }
+    }
+    let entries = (entries + tasks.len() * TEXTS.len()) as i32;
+    put(&mut var_meta, 8, &entries.to_le_bytes());
+    with_streams(
+        file,
+        &[
+            (&format!("{TASK_DIR}/VarMeta"), &var_meta),
+            (&format!("{TASK_DIR}/Var2Data"), &var_data),
+            (&format!("{TASK_DIR}/Props"), &props),
+            (&format!("{TASK_DIR}/FixedMeta"), &meta),
+        ],
+    )
+}
+
+#[test]
+fn text_repeated_by_many_values_is_bounded_by_the_file_size() {
+    let flags = "generated/task-flags/task-flags-project2013-mpp14.mpp";
+    let (Some(codes), Some(flags)) = (corpus_file(OUTLINE_CODES_2013), corpus_file(flags)) else {
+        return;
+    };
+    let codes = std::fs::read(codes).unwrap();
+    let flags = std::fs::read(flags).unwrap();
+
+    // Long text that is not repeated much is read in full.
+    let project = zaf_mpp::read_mpp_bytes(&long_aliases(&flags, 1000)).expect("aliases");
+    let set: Vec<&CustomField> = project
+        .tasks
+        .iter()
+        .flat_map(|t| &t.custom_fields)
+        .collect();
+    assert!(set.len() >= 1000, "{}", set.len());
+    assert!(set
+        .iter()
+        .all(|f| f.alias.as_ref().map(String::len) == Some(1000)));
+    let project = zaf_mpp::read_mpp_bytes(&long_outline_paths(&codes, 100)).expect("paths");
+    let task = project.tasks.iter().find(|t| t.unique_id == 11).unwrap();
+    let CustomFieldValue::OutlineCode(path) = &task.custom_fields[0].value else {
+        panic!("not an outline code");
+    };
+    assert_eq!(path.len(), 64 * 101 - 1);
+
+    // Repeated past the limit it is refused.
+    for file in [
+        long_aliases(&flags, 550_000),
+        long_outline_paths(&codes, 120_000),
+    ] {
+        // Not `expect_err`, which would print the whole project.
+        let kind = zaf_mpp::read_mpp_bytes(&file).err().map(|e| e.kind());
+        assert_eq!(kind, Some("output_too_large"));
     }
 }

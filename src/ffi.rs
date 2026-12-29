@@ -37,7 +37,9 @@
 //!   nests deeper than [`crate::MAX_NESTING_DEPTH`] (128) levels, or its
 //!   WBS hierarchy deeper than [`crate::MAX_OUTLINE_DEPTH`] (1024) levels),
 //!   `output_too_large` (the WBS codes the reader would build for the
-//!   file exceed [`crate::MAX_WBS_TEXT_BYTES`], 64 MiB in total),
+//!   file exceed [`crate::MAX_WBS_TEXT_BYTES`], 64 MiB in total, or the
+//!   text and aliases of its MPP custom fields exceed 16 times its size
+//!   plus 1 MiB),
 //!   `invalid_argument` (the pointer and length passed in cannot describe
 //!   a buffer) or `panic` (a bug inside zaf-mpp, caught on native
 //!   targets). `message` is for people, not for matching.
@@ -89,7 +91,9 @@
 //!   for one file are limited to [`crate::MAX_WBS_TEXT_BYTES`] in total
 //!   (`output_too_large` past it); a P6 WBS separator is used in full
 //!   (`.` if the project's setting is empty) and counts towards that
-//!   total. PMXML with more than 128 XML namespace declarations in scope
+//!   total. The text and aliases of MPP custom fields are limited to 16
+//!   times the size of the file plus 1 MiB, so memory stays in proportion
+//!   to it. PMXML with more than 128 XML namespace declarations in scope
 //!   at one element, or more than 1024 attributes on one, is refused with
 //!   a `corrupt` error. P6 dates outside the years 1000 to 9999 are read
 //!   as missing.

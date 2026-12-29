@@ -51,7 +51,9 @@
  * builds; an unoptimised (debug) build needs considerably more stack per
  * level. The WBS codes built for one file total at most 64 MiB
  * (output_too_large past it); a P6 WBS separator is used in full ("." if the
- * project's setting is empty) and counts towards that total. PMXML with more
+ * project's setting is empty) and counts towards that total. The text and
+ * aliases of MPP custom fields total at most 16 times the file's size plus
+ * 1 MiB (output_too_large past it). PMXML with more
  * than 128 XML namespace declarations in scope at one element, or more than
  * 1024 attributes on one, returns corrupt. P6 dates outside the years 1000 to
  * 9999 are read as missing.

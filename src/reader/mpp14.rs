@@ -943,7 +943,7 @@ fn read_tasks(
 
     let bit_flags = task_bit_flags(application_version);
     let custom_fields =
-        TaskCustomFields::new(container, PROJECT_DIR, &field_map, application_version);
+        TaskCustomFields::new(container, PROJECT_DIR, &field_map, application_version)?;
 
     // Smallest record we trust as real, complete task data: enough to
     // cover every field this reader looks up in fixed block 0. Real
@@ -1213,7 +1213,7 @@ fn read_tasks(
             continue;
         }
 
-        let custom_fields = custom_fields.read(&vars, data, data2, meta);
+        let custom_fields = custom_fields.read(&vars, data, data2, meta)?;
 
         tasks.push(Task {
             unique_id,

@@ -654,11 +654,12 @@ mod tests {
     #[test]
     fn pmxml_shift_period_rates_same_start() {
         // One resource, two shift periods, same effective date, different
-        // rates. The later element wins; MPXJ would report the first shift
-        // period's entry instead (see the comment in xer.rs).
+        // rates. The later element wins: 120. MPXJ's pick follows the hash
+        // order of the shift period IDs; for IDs 1 and 2 it reports 80 (see
+        // the comments in xer.rs).
         let xml = sample_with_rates(&[
-            ("2023-01-01T00:00:00", "10", "80", "1"),
-            ("2023-01-01T00:00:00", "20", "120", "0.5"),
+            ("2023-01-01T00:00:00", "1", "80", "1"),
+            ("2023-01-01T00:00:00", "2", "120", "0.5"),
         ]);
         let project = read_pmxml_bytes(xml.as_bytes()).expect("parse");
         let rsrc = &project.resources[0];

@@ -397,7 +397,8 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
     // at the moment the file is read: here a future-dated entry is reported
     // as soon as it exists, so the same file always gives the same output,
     // and same-start shift period rows are not resolved by MPXJ's shift
-    // period grouping order (MPXJ commit acdc4ce66), because P6 keeps a
+    // period grouping (MPXJ commit acdc4ce66: a hash map, so the pick
+    // depends on how the period IDs hash), because P6 keeps a
     // separate rate per shift period and no single value is right for them.
     // `pmxml.rs` applies the same rule.
     let mut latest_rate = LatestRates::new();
@@ -781,11 +782,13 @@ mod tests {
     #[test]
     fn xer_shift_period_rates_same_start() {
         // One resource, two shift periods, same start date, different
-        // rates. The later row wins; MPXJ would report the first shift
-        // period's entry instead (see the comment on the rate table).
+        // rates. The later row wins: 120. MPXJ groups the rows in a hash
+        // map keyed by shift period ID, so its pick follows hash order, not
+        // file or ID order: for IDs 1 and 2 it reports 80 (see the comment
+        // on the rate table).
         let xer = sample_with_rates(&[
-            ("2023-01-01 00:00", "10", "80", "1"),
-            ("2023-01-01 00:00", "20", "120", "0.5"),
+            ("2023-01-01 00:00", "1", "80", "1"),
+            ("2023-01-01 00:00", "2", "120", "0.5"),
         ]);
         let project = read_xer_bytes(xer.as_bytes()).expect("parse");
         let rsrc = &project.resources[0];

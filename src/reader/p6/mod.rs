@@ -448,28 +448,46 @@ pub(crate) const EXCEPTION_EPOCH: MppDate = MppDate::new(1899, 12, 30);
 /// Maps colliding unique IDs into fresh ones. P6 keeps WBS IDs and
 /// activity IDs in separate namespaces, but the MPP model puts both kinds
 /// of row in one task list, so a collision must remap the activity to a
-/// new ID. Ported from MPXJ's `ClashMap`.
+/// new ID: one above the highest ID seen so far or, once `i32::MAX` is in
+/// use, the lowest free positive ID, which is how MPXJ's `ClashMap` always
+/// chooses. Ported from that class.
 #[derive(Debug, Default)]
 pub(crate) struct ClashMap {
     used: std::collections::HashSet<i32>,
     remapped: std::collections::HashMap<i32, i32>,
-    next: i32,
+    /// One above the highest ID used; wider than an ID so it cannot
+    /// overflow.
+    next: i64,
+    /// Every positive ID up to this one is in use.
+    low: i32,
 }
 
 impl ClashMap {
     /// Register `id`, remapping it if already taken. Returns the ID to use.
     pub fn add(&mut self, id: i32) -> i32 {
         if self.used.insert(id) {
-            if id >= self.next {
-                self.next = id + 1;
-            }
+            self.next = self.next.max(i64::from(id) + 1);
             id
         } else {
-            let fresh = self.next;
-            self.next += 1;
+            let fresh = self.fresh();
             self.used.insert(fresh);
             self.remapped.insert(id, fresh);
             fresh
+        }
+    }
+
+    /// An ID not in use. Only an input with every positive ID in use, far
+    /// more rows than fit in memory, could exhaust them.
+    fn fresh(&mut self) -> i32 {
+        if let Ok(id) = i32::try_from(self.next) {
+            self.next += 1;
+            return id;
+        }
+        loop {
+            self.low = self.low.saturating_add(1);
+            if self.low == i32::MAX || !self.used.contains(&self.low) {
+                return self.low;
+            }
         }
     }
 
@@ -590,6 +608,24 @@ mod tests {
         assert_eq!(remapped, 201);
         assert_eq!(map.get(100), 201);
         assert_eq!(map.get(200), 200);
+    }
+
+    #[test]
+    fn clash_map_handles_the_highest_id() {
+        let mut map = ClashMap::default();
+        for id in [i32::MAX, 1, 3, -5] {
+            assert_eq!(map.add(id), id);
+        }
+        // Nothing is free above i32::MAX, so the lowest free IDs are used.
+        assert_eq!(map.add(i32::MAX), 2);
+        assert_eq!(map.add(3), 4);
+        assert_eq!(map.add(1), 5);
+
+        // The last ID above the highest one is used before those.
+        let mut map = ClashMap::default();
+        assert_eq!(map.add(i32::MAX - 1), i32::MAX - 1);
+        assert_eq!(map.add(i32::MAX - 1), i32::MAX);
+        assert_eq!(map.add(i32::MAX - 1), 1);
     }
 
     #[test]

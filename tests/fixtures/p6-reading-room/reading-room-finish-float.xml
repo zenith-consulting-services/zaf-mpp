@@ -1,0 +1,1941 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Invented test data for zaf-mpp, not written by P6. See README.md. -->
+<APIBusinessObjects xmlns="http://xmlns.oracle.com/Primavera/P6/V18.8/API/BusinessObjects" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<Calendar>
+		<HoursPerDay>8.000000</HoursPerDay>
+		<HoursPerMonth>172.000000</HoursPerMonth>
+		<HoursPerWeek>40.000000</HoursPerWeek>
+		<HoursPerYear>2080.000000</HoursPerYear>
+		<IsDefault>1</IsDefault>
+		<Name>Office</Name>
+		<ObjectId>11</ObjectId>
+		<ProjectObjectId xsi:nil="true" />
+		<Type>Global</Type>
+		<StandardWorkWeek>
+			<StandardWorkHours>
+				<DayOfWeek>Sunday</DayOfWeek>
+				<WorkTime xsi:nil="true" />
+			</StandardWorkHours>
+			<StandardWorkHours>
+				<DayOfWeek>Monday</DayOfWeek>
+				<WorkTime>
+					<Start>08:00:00</Start>
+					<Finish>11:59:00</Finish>
+				</WorkTime>
+				<WorkTime>
+					<Start>13:00:00</Start>
+					<Finish>16:59:00</Finish>
+				</WorkTime>
+			</StandardWorkHours>
+			<StandardWorkHours>
+				<DayOfWeek>Tuesday</DayOfWeek>
+				<WorkTime>
+					<Start>08:00:00</Start>
+					<Finish>11:59:00</Finish>
+				</WorkTime>
+				<WorkTime>
+					<Start>13:00:00</Start>
+					<Finish>16:59:00</Finish>
+				</WorkTime>
+			</StandardWorkHours>
+			<StandardWorkHours>
+				<DayOfWeek>Wednesday</DayOfWeek>
+				<WorkTime>
+					<Start>08:00:00</Start>
+					<Finish>11:59:00</Finish>
+				</WorkTime>
+				<WorkTime>
+					<Start>13:00:00</Start>
+					<Finish>16:59:00</Finish>
+				</WorkTime>
+			</StandardWorkHours>
+			<StandardWorkHours>
+				<DayOfWeek>Thursday</DayOfWeek>
+				<WorkTime>
+					<Start>08:00:00</Start>
+					<Finish>11:59:00</Finish>
+				</WorkTime>
+				<WorkTime>
+					<Start>13:00:00</Start>
+					<Finish>16:59:00</Finish>
+				</WorkTime>
+			</StandardWorkHours>
+			<StandardWorkHours>
+				<DayOfWeek>Friday</DayOfWeek>
+				<WorkTime>
+					<Start>08:00:00</Start>
+					<Finish>11:59:00</Finish>
+				</WorkTime>
+				<WorkTime>
+					<Start>13:00:00</Start>
+					<Finish>16:59:00</Finish>
+				</WorkTime>
+			</StandardWorkHours>
+			<StandardWorkHours>
+				<DayOfWeek>Saturday</DayOfWeek>
+				<WorkTime xsi:nil="true" />
+			</StandardWorkHours>
+		</StandardWorkWeek>
+		<HolidayOrExceptions>
+			<HolidayOrException>
+				<Date>2031-06-09T00:00:00</Date>
+				<WorkTime xsi:nil="true" />
+			</HolidayOrException>
+			<HolidayOrException>
+				<Date>2031-08-13T00:00:00</Date>
+				<WorkTime xsi:nil="true" />
+			</HolidayOrException>
+		</HolidayOrExceptions>
+	</Calendar>
+	<Calendar>
+		<HoursPerDay>10.000000</HoursPerDay>
+		<HoursPerMonth>236.500000</HoursPerMonth>
+		<HoursPerWeek>55.000000</HoursPerWeek>
+		<HoursPerYear>2860.000000</HoursPerYear>
+		<IsDefault>0</IsDefault>
+		<Name>Site</Name>
+		<ObjectId>12</ObjectId>
+		<ProjectObjectId xsi:nil="true" />
+		<Type>Global</Type>
+		<StandardWorkWeek>
+			<StandardWorkHours>
+				<DayOfWeek>Sunday</DayOfWeek>
+				<WorkTime xsi:nil="true" />
+			</StandardWorkHours>
+			<StandardWorkHours>
+				<DayOfWeek>Monday</DayOfWeek>
+				<WorkTime>
+					<Start>07:00:00</Start>
+					<Finish>11:59:00</Finish>
+				</WorkTime>
+				<WorkTime>
+					<Start>13:00:00</Start>
+					<Finish>17:59:00</Finish>
+				</WorkTime>
+			</StandardWorkHours>
+			<StandardWorkHours>
+				<DayOfWeek>Tuesday</DayOfWeek>
+				<WorkTime>
+					<Start>07:00:00</Start>
+					<Finish>11:59:00</Finish>
+				</WorkTime>
+				<WorkTime>
+					<Start>13:00:00</Start>
+					<Finish>17:59:00</Finish>
+				</WorkTime>
+			</StandardWorkHours>
+			<StandardWorkHours>
+				<DayOfWeek>Wednesday</DayOfWeek>
+				<WorkTime>
+					<Start>07:00:00</Start>
+					<Finish>11:59:00</Finish>
+				</WorkTime>
+				<WorkTime>
+					<Start>13:00:00</Start>
+					<Finish>17:59:00</Finish>
+				</WorkTime>
+			</StandardWorkHours>
+			<StandardWorkHours>
+				<DayOfWeek>Thursday</DayOfWeek>
+				<WorkTime>
+					<Start>07:00:00</Start>
+					<Finish>11:59:00</Finish>
+				</WorkTime>
+				<WorkTime>
+					<Start>13:00:00</Start>
+					<Finish>17:59:00</Finish>
+				</WorkTime>
+			</StandardWorkHours>
+			<StandardWorkHours>
+				<DayOfWeek>Friday</DayOfWeek>
+				<WorkTime>
+					<Start>07:00:00</Start>
+					<Finish>11:59:00</Finish>
+				</WorkTime>
+				<WorkTime>
+					<Start>13:00:00</Start>
+					<Finish>17:59:00</Finish>
+				</WorkTime>
+			</StandardWorkHours>
+			<StandardWorkHours>
+				<DayOfWeek>Saturday</DayOfWeek>
+				<WorkTime>
+					<Start>07:00:00</Start>
+					<Finish>11:59:00</Finish>
+				</WorkTime>
+			</StandardWorkHours>
+		</StandardWorkWeek>
+		<HolidayOrExceptions>
+			<HolidayOrException>
+				<Date>2031-06-09T00:00:00</Date>
+				<WorkTime xsi:nil="true" />
+			</HolidayOrException>
+			<HolidayOrException>
+				<Date>2031-06-10T00:00:00</Date>
+				<WorkTime xsi:nil="true" />
+			</HolidayOrException>
+			<HolidayOrException>
+				<Date>2031-08-13T00:00:00</Date>
+				<WorkTime xsi:nil="true" />
+			</HolidayOrException>
+		</HolidayOrExceptions>
+	</Calendar>
+	<Project>
+		<ActivityDefaultCalendarObjectId>11</ActivityDefaultCalendarObjectId>
+		<CriticalActivityFloatLimit>0.000000</CriticalActivityFloatLimit>
+		<CriticalActivityPathType>Critical Float</CriticalActivityPathType>
+		<DataDate>2031-05-12T07:00:00</DataDate>
+		<Id>RDRM</Id>
+		<MustFinishByDate xsi:nil="true" />
+		<Name>Reading Room</Name>
+		<ObjectId>1</ObjectId>
+		<PlannedStartDate>2031-04-07T08:00:00</PlannedStartDate>
+		<ScheduledFinishDate>2031-08-26T12:00:00</ScheduledFinishDate>
+		<Status>Active</Status>
+		<WBSCodeSeparator>.</WBSCodeSeparator>
+		<ScheduleOptions>
+			<ComputeTotalFloatType>Finish Float = Late Finish - Early Finish</ComputeTotalFloatType>
+			<OutOfSequenceScheduleType>Retained Logic</OutOfSequenceScheduleType>
+			<RelationshipLagCalendar>Predecessor Activity Calendar</RelationshipLagCalendar>
+			<StartToStartLagCalculationType>1</StartToStartLagCalculationType>
+			<UseExpectedFinishDates>0</UseExpectedFinishDates>
+		</ScheduleOptions>
+		<WBS>
+			<Code>RDRM</Code>
+			<Name>Reading Room</Name>
+			<ObjectId>100</ObjectId>
+			<ParentObjectId xsi:nil="true" />
+			<ProjectObjectId>1</ProjectObjectId>
+			<SequenceNumber>100</SequenceNumber>
+		</WBS>
+		<WBS>
+			<Code>DES</Code>
+			<Name>Design and approvals</Name>
+			<ObjectId>110</ObjectId>
+			<ParentObjectId>100</ParentObjectId>
+			<ProjectObjectId>1</ProjectObjectId>
+			<SequenceNumber>110</SequenceNumber>
+		</WBS>
+		<WBS>
+			<Code>GND</Code>
+			<Name>Ground and frame</Name>
+			<ObjectId>120</ObjectId>
+			<ParentObjectId>100</ParentObjectId>
+			<ProjectObjectId>1</ProjectObjectId>
+			<SequenceNumber>120</SequenceNumber>
+		</WBS>
+		<WBS>
+			<Code>ENV</Code>
+			<Name>Roof and walls</Name>
+			<ObjectId>130</ObjectId>
+			<ParentObjectId>100</ParentObjectId>
+			<ProjectObjectId>1</ProjectObjectId>
+			<SequenceNumber>130</SequenceNumber>
+		</WBS>
+		<WBS>
+			<Code>FIT</Code>
+			<Name>Fit-out</Name>
+			<ObjectId>140</ObjectId>
+			<ParentObjectId>100</ParentObjectId>
+			<ProjectObjectId>1</ProjectObjectId>
+			<SequenceNumber>140</SequenceNumber>
+		</WBS>
+		<WBS>
+			<Code>OPN</Code>
+			<Name>Opening</Name>
+			<ObjectId>150</ObjectId>
+			<ParentObjectId>100</ParentObjectId>
+			<ProjectObjectId>1</ProjectObjectId>
+			<SequenceNumber>150</SequenceNumber>
+		</WBS>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate>2031-04-07T08:00:00</ActualFinishDate>
+			<ActualStartDate>2031-04-07T08:00:00</ActualStartDate>
+			<AtCompletionDuration>0.000000</AtCompletionDuration>
+			<CalendarObjectId>11</CalendarObjectId>
+			<DurationPercentComplete>1.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-04-07T08:00:00</FinishDate>
+			<Id>R010</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Brief agreed</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1010</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>0.000000</PlannedDuration>
+			<PlannedFinishDate>2031-04-07T08:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-04-07T08:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>0.000000</RemainingDuration>
+			<RemainingEarlyFinishDate xsi:nil="true" />
+			<RemainingEarlyStartDate xsi:nil="true" />
+			<RemainingLateFinishDate xsi:nil="true" />
+			<RemainingLateStartDate xsi:nil="true" />
+			<StartDate>2031-04-07T08:00:00</StartDate>
+			<Status>Completed</Status>
+			<Type>Start Milestone</Type>
+			<WBSObjectId>110</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>80.000000</ActualDuration>
+			<ActualFinishDate>2031-04-18T17:00:00</ActualFinishDate>
+			<ActualStartDate>2031-04-07T08:00:00</ActualStartDate>
+			<AtCompletionDuration>80.000000</AtCompletionDuration>
+			<CalendarObjectId>11</CalendarObjectId>
+			<DurationPercentComplete>1.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-04-18T17:00:00</FinishDate>
+			<Id>R020</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Sketch layouts</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1020</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>80.000000</PlannedDuration>
+			<PlannedFinishDate>2031-04-18T17:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-04-07T08:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>0.000000</RemainingDuration>
+			<RemainingEarlyFinishDate xsi:nil="true" />
+			<RemainingEarlyStartDate xsi:nil="true" />
+			<RemainingLateFinishDate xsi:nil="true" />
+			<RemainingLateStartDate xsi:nil="true" />
+			<StartDate>2031-04-07T08:00:00</StartDate>
+			<Status>Completed</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>110</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>30.000000</ActualDuration>
+			<ActualFinishDate>2031-04-16T18:00:00</ActualFinishDate>
+			<ActualStartDate>2031-04-14T07:00:00</ActualStartDate>
+			<AtCompletionDuration>30.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>1.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-04-16T18:00:00</FinishDate>
+			<Id>R030</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Soil tests</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1030</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>30.000000</PlannedDuration>
+			<PlannedFinishDate>2031-04-16T18:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-04-14T07:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>0.000000</RemainingDuration>
+			<RemainingEarlyFinishDate xsi:nil="true" />
+			<RemainingEarlyStartDate xsi:nil="true" />
+			<RemainingLateFinishDate xsi:nil="true" />
+			<RemainingLateStartDate xsi:nil="true" />
+			<StartDate>2031-04-14T07:00:00</StartDate>
+			<Status>Completed</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>110</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>120.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate>2031-04-21T08:00:00</ActualStartDate>
+			<AtCompletionDuration>160.000000</AtCompletionDuration>
+			<CalendarObjectId>11</CalendarObjectId>
+			<DurationPercentComplete>0.750000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-05-16T17:00:00</FinishDate>
+			<Id>R040</Id>
+			<IsLongestPath>1</IsLongestPath>
+			<Name>Working drawings</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1040</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>160.000000</PlannedDuration>
+			<PlannedFinishDate>2031-05-16T17:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-04-21T08:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>40.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-05-16T17:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-05-12T08:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-05-13T17:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-05-07T08:00:00</RemainingLateStartDate>
+			<StartDate>2031-04-21T08:00:00</StartDate>
+			<Status>In Progress</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>110</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>64.000000</AtCompletionDuration>
+			<CalendarObjectId>11</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-05-30T17:00:00</FinishDate>
+			<Id>R050</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Furniture list</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1050</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>64.000000</PlannedDuration>
+			<PlannedFinishDate>2031-05-30T17:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-05-21T08:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>64.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-05-30T17:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-05-21T08:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-07-17T12:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-07-07T13:00:00</RemainingLateStartDate>
+			<StartDate>2031-05-21T08:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>110</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>80.000000</AtCompletionDuration>
+			<CalendarObjectId>11</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-05-30T17:00:00</FinishDate>
+			<Id>R060</Id>
+			<IsLongestPath>1</IsLongestPath>
+			<Name>Council review</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1060</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>80.000000</PlannedDuration>
+			<PlannedFinishDate>2031-05-30T17:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-05-19T08:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>80.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-05-30T17:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-05-19T08:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-05-27T17:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-05-14T08:00:00</RemainingLateStartDate>
+			<StartDate>2031-05-19T08:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>110</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>0.000000</AtCompletionDuration>
+			<CalendarObjectId>11</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-05-30T17:00:00</FinishDate>
+			<Id>R070</Id>
+			<IsLongestPath>1</IsLongestPath>
+			<Name>Approval in hand</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1070</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>0.000000</PlannedDuration>
+			<PlannedFinishDate>2031-05-30T17:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-05-30T17:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>0.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-05-30T17:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-05-30T17:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-05-27T17:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-05-27T17:00:00</RemainingLateStartDate>
+			<StartDate>2031-05-30T17:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Finish Milestone</Type>
+			<WBSObjectId>110</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>25.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate>2031-05-08T07:00:00</ActualStartDate>
+			<AtCompletionDuration>35.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.714286</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-05-12T18:00:00</FinishDate>
+			<Id>R080</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Fence and site hut</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1080</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>35.000000</PlannedDuration>
+			<PlannedFinishDate>2031-05-12T18:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-05-08T07:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>10.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-05-12T18:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-05-12T07:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-05-20T17:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-05-19T17:00:00</RemainingLateStartDate>
+			<StartDate>2031-05-08T07:00:00</StartDate>
+			<Status>In Progress</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>120</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>45.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-05-17T12:00:00</FinishDate>
+			<Id>R090</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Clear old paving</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1090</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>45.000000</PlannedDuration>
+			<PlannedFinishDate>2031-05-17T12:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-05-13T07:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>45.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-05-17T12:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-05-13T07:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-05-26T17:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-05-20T17:00:00</RemainingLateStartDate>
+			<StartDate>2031-05-13T07:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>120</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>60.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-06-07T11:00:00</FinishDate>
+			<Id>R100</Id>
+			<IsLongestPath>1</IsLongestPath>
+			<Name>Dig footings</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1100</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>60.000000</PlannedDuration>
+			<PlannedFinishDate>2031-06-07T11:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-05-30T17:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>60.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-06-07T11:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-05-30T17:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-06-04T11:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-05-27T17:00:00</RemainingLateStartDate>
+			<StartDate>2031-05-30T17:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>120</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>50.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-06-11T17:00:00</FinishDate>
+			<Id>R110</Id>
+			<IsLongestPath>1</IsLongestPath>
+			<Name>Lay drains</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1110</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>50.000000</PlannedDuration>
+			<PlannedFinishDate>2031-06-11T17:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-06-03T11:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>50.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-06-11T17:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-06-03T11:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-06-06T17:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-05-31T11:00:00</RemainingLateStartDate>
+			<StartDate>2031-06-03T11:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>120</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>40.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-06-13T17:00:00</FinishDate>
+			<Id>R120</Id>
+			<IsLongestPath>1</IsLongestPath>
+			<Name>Pour footings</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1120</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>40.000000</PlannedDuration>
+			<PlannedFinishDate>2031-06-13T17:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-06-06T11:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>40.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-06-13T17:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-06-06T11:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-06-07T11:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-06-03T11:00:00</RemainingLateStartDate>
+			<StartDate>2031-06-06T11:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>120</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>120.000000</AtCompletionDuration>
+			<CalendarObjectId>11</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-06-16T17:00:00</FinishDate>
+			<Id>R130</Id>
+			<IsLongestPath>1</IsLongestPath>
+			<Name>Order timber frame</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1130</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>120.000000</PlannedDuration>
+			<PlannedFinishDate>2031-06-16T17:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-05-26T08:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>120.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-06-16T17:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-05-26T08:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-06-13T17:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-05-23T08:00:00</RemainingLateStartDate>
+			<StartDate>2031-05-26T08:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>120</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>90.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-06-30T11:00:00</FinishDate>
+			<Id>R140</Id>
+			<IsLongestPath>1</IsLongestPath>
+			<Name>Raise timber frame</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1140</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>90.000000</PlannedDuration>
+			<PlannedFinishDate>2031-06-30T11:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-06-18T11:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>90.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-06-30T11:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-06-18T11:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-06-25T17:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-06-13T17:00:00</RemainingLateStartDate>
+			<StartDate>2031-06-18T11:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>120</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>0.000000</AtCompletionDuration>
+			<CalendarObjectId>11</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-06-30T11:00:00</FinishDate>
+			<Id>R150</Id>
+			<IsLongestPath>1</IsLongestPath>
+			<Name>Frame inspected</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1150</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>0.000000</PlannedDuration>
+			<PlannedFinishDate>2031-06-30T11:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-06-30T11:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>0.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-06-30T11:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-06-30T11:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-06-25T17:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-06-25T17:00:00</RemainingLateStartDate>
+			<StartDate>2031-06-30T11:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Finish Milestone</Type>
+			<WBSObjectId>120</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>245.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-07-10T11:00:00</FinishDate>
+			<Id>R155</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Crane on site</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1155</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>245.000000</PlannedDuration>
+			<PlannedFinishDate>2031-07-10T11:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-06-06T11:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>245.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-07-10T11:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-06-06T11:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-07-11T18:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-06-03T11:00:00</RemainingLateStartDate>
+			<StartDate>2031-06-06T11:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Level of Effort</Type>
+			<WBSObjectId>120</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>60.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-07-07T17:00:00</FinishDate>
+			<Id>R160</Id>
+			<IsLongestPath>1</IsLongestPath>
+			<Name>Roof sheets</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1160</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>60.000000</PlannedDuration>
+			<PlannedFinishDate>2031-07-07T17:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-06-30T11:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>60.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-07-07T17:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-06-30T11:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-07-03T12:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-06-26T07:00:00</RemainingLateStartDate>
+			<StartDate>2031-06-30T11:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>130</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>25.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-07-10T11:00:00</FinishDate>
+			<Id>R170</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Gutters</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1170</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>25.000000</PlannedDuration>
+			<PlannedFinishDate>2031-07-10T11:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-07-07T17:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>25.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-07-10T11:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-07-07T17:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-07-11T18:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-07-09T13:00:00</RemainingLateStartDate>
+			<StartDate>2031-07-07T17:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>130</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>100.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-07-15T11:00:00</FinishDate>
+			<Id>R180</Id>
+			<IsLongestPath>1</IsLongestPath>
+			<Name>Wall cladding</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1180</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>100.000000</PlannedDuration>
+			<PlannedFinishDate>2031-07-15T11:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-07-02T11:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>100.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-07-15T11:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-07-02T11:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-07-10T18:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-06-28T07:00:00</RemainingLateStartDate>
+			<StartDate>2031-07-02T11:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>130</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>160.000000</AtCompletionDuration>
+			<CalendarObjectId>11</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-06-30T17:00:00</FinishDate>
+			<Id>R190</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Order windows</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1190</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>160.000000</PlannedDuration>
+			<PlannedFinishDate>2031-06-30T17:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-06-02T08:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>160.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-06-30T17:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-06-02T08:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-07-07T12:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-06-06T13:00:00</RemainingLateStartDate>
+			<StartDate>2031-06-02T08:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>130</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>45.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-07-16T11:00:00</FinishDate>
+			<Id>R200</Id>
+			<IsLongestPath>1</IsLongestPath>
+			<Name>Fit windows</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1200</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>45.000000</PlannedDuration>
+			<PlannedFinishDate>2031-07-16T11:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-07-10T11:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>45.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-07-16T11:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-07-10T11:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-07-11T18:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-07-07T13:00:00</RemainingLateStartDate>
+			<StartDate>2031-07-10T11:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>130</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>0.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-07-16T11:00:00</FinishDate>
+			<Id>R210</Id>
+			<IsLongestPath>1</IsLongestPath>
+			<Name>Weathertight</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1210</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>0.000000</PlannedDuration>
+			<PlannedFinishDate>2031-07-16T11:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-07-16T11:00:00</PlannedStartDate>
+			<PrimaryConstraintDate>2031-07-11T18:00:00</PrimaryConstraintDate>
+			<PrimaryConstraintType>Finish On or Before</PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>0.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-07-16T11:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-07-16T11:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-07-11T18:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-07-11T18:00:00</RemainingLateStartDate>
+			<StartDate>2031-07-16T11:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Finish Milestone</Type>
+			<WBSObjectId>130</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>80.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-07-17T11:00:00</FinishDate>
+			<Id>R220</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Wiring</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1220</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>80.000000</PlannedDuration>
+			<PlannedFinishDate>2031-07-17T11:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-07-07T17:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>80.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-07-17T11:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-07-07T17:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-07-22T14:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-07-11T14:00:00</RemainingLateStartDate>
+			<StartDate>2031-07-07T17:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>140</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>55.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-07-15T11:00:00</FinishDate>
+			<Id>R230</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Pipework</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1230</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>55.000000</PlannedDuration>
+			<PlannedFinishDate>2031-07-15T11:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-07-08T11:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>55.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-07-15T11:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-07-08T11:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-07-23T14:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-07-16T14:00:00</RemainingLateStartDate>
+			<StartDate>2031-07-08T11:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>140</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>35.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-07-21T11:00:00</FinishDate>
+			<Id>R240</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Insulation</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1240</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>35.000000</PlannedDuration>
+			<PlannedFinishDate>2031-07-21T11:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-07-16T11:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>35.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-07-21T11:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-07-16T11:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-07-23T14:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-07-18T14:00:00</RemainingLateStartDate>
+			<StartDate>2031-07-16T11:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>140</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>70.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-07-29T17:00:00</FinishDate>
+			<Id>R250</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Wall linings</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1250</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>70.000000</PlannedDuration>
+			<PlannedFinishDate>2031-07-29T17:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-07-21T11:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>70.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-07-29T17:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-07-21T11:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-08-01T08:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-07-23T14:00:00</RemainingLateStartDate>
+			<StartDate>2031-07-21T11:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>140</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>144.000000</AtCompletionDuration>
+			<CalendarObjectId>11</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-06-26T17:00:00</FinishDate>
+			<Id>R260</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Shelving made off site</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1260</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>144.000000</PlannedDuration>
+			<PlannedFinishDate>2031-06-26T17:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-06-02T08:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>144.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-06-26T17:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-06-02T08:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-08-12T12:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-07-17T13:00:00</RemainingLateStartDate>
+			<StartDate>2031-06-02T08:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>140</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>50.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-07-31T17:00:00</FinishDate>
+			<Id>R270</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Paint</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1270</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>50.000000</PlannedDuration>
+			<PlannedFinishDate>2031-07-31T17:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-07-25T11:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>50.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-07-31T17:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-07-25T11:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-08-04T14:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-07-29T08:00:00</RemainingLateStartDate>
+			<StartDate>2031-07-25T11:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>140</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>40.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-08-08T16:00:00</FinishDate>
+			<Id>R280</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Lay floor</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1280</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>40.000000</PlannedDuration>
+			<PlannedFinishDate>2031-08-08T16:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-08-04T16:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>40.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-08-08T16:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-08-04T16:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-08-12T12:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-08-07T07:00:00</RemainingLateStartDate>
+			<StartDate>2031-08-04T16:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>140</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>45.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-08-15T16:00:00</FinishDate>
+			<Id>R290</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Fix shelving</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1290</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>45.000000</PlannedDuration>
+			<PlannedFinishDate>2031-08-15T16:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-08-08T16:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>45.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-08-15T16:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-08-08T16:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-08-19T12:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-08-12T13:00:00</RemainingLateStartDate>
+			<StartDate>2031-08-08T16:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>140</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>223.000000</AtCompletionDuration>
+			<CalendarObjectId>11</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-08-15T16:00:00</FinishDate>
+			<Id>R300</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Fit-out supervision</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1300</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>223.000000</PlannedDuration>
+			<PlannedFinishDate>2031-08-15T16:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-07-08T08:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>223.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-08-15T16:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-07-08T08:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-08-19T12:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-07-11T14:00:00</RemainingLateStartDate>
+			<StartDate>2031-07-08T08:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Level of Effort</Type>
+			<WBSObjectId>140</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>60.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-08-25T12:00:00</FinishDate>
+			<Id>R310</Id>
+			<IsLongestPath>1</IsLongestPath>
+			<Name>Path and planting</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1310</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>60.000000</PlannedDuration>
+			<PlannedFinishDate>2031-08-25T12:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-08-18T07:00:00</PlannedStartDate>
+			<PrimaryConstraintDate>2031-08-18T07:00:00</PrimaryConstraintDate>
+			<PrimaryConstraintType>Start On or After</PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>60.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-08-25T12:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-08-18T07:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-08-25T12:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-08-18T07:00:00</RemainingLateStartDate>
+			<StartDate>2031-08-18T07:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>150</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>24.000000</AtCompletionDuration>
+			<CalendarObjectId>11</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-08-14T16:00:00</FinishDate>
+			<Id>R320</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Safety checks</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1320</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>24.000000</PlannedDuration>
+			<PlannedFinishDate>2031-08-14T16:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-08-08T16:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>24.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-08-14T16:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-08-08T16:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-08-19T12:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-08-14T13:00:00</RemainingLateStartDate>
+			<StartDate>2031-08-08T16:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>150</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>40.000000</AtCompletionDuration>
+			<CalendarObjectId>11</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-08-22T16:00:00</FinishDate>
+			<Id>R330</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Move books in</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1330</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>40.000000</PlannedDuration>
+			<PlannedFinishDate>2031-08-22T16:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-08-15T16:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>40.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-08-22T16:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-08-15T16:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-08-26T12:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-08-19T13:00:00</RemainingLateStartDate>
+			<StartDate>2031-08-15T16:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>150</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>16.000000</AtCompletionDuration>
+			<CalendarObjectId>11</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-08-18T16:00:00</FinishDate>
+			<Id>R340</Id>
+			<IsLongestPath>0</IsLongestPath>
+			<Name>Staff training</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1340</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>16.000000</PlannedDuration>
+			<PlannedFinishDate>2031-08-18T16:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-08-14T16:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>16.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-08-18T16:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-08-14T16:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-08-26T12:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-08-22T13:00:00</RemainingLateStartDate>
+			<StartDate>2031-08-14T16:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>150</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>10.000000</AtCompletionDuration>
+			<CalendarObjectId>12</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-08-26T12:00:00</FinishDate>
+			<Id>R350</Id>
+			<IsLongestPath>1</IsLongestPath>
+			<Name>Remove site hut</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1350</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>10.000000</PlannedDuration>
+			<PlannedFinishDate>2031-08-26T12:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-08-25T13:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>10.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-08-26T12:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-08-25T13:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-08-26T12:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-08-25T13:00:00</RemainingLateStartDate>
+			<StartDate>2031-08-25T13:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Task Dependent</Type>
+			<WBSObjectId>150</WBSObjectId>
+		</Activity>
+		<Activity>
+			<ActualDuration>0.000000</ActualDuration>
+			<ActualFinishDate xsi:nil="true" />
+			<ActualStartDate xsi:nil="true" />
+			<AtCompletionDuration>0.000000</AtCompletionDuration>
+			<CalendarObjectId>11</CalendarObjectId>
+			<DurationPercentComplete>0.000000</DurationPercentComplete>
+			<DurationType>Fixed Duration and Units</DurationType>
+			<ExpectedFinishDate xsi:nil="true" />
+			<Feedback></Feedback>
+			<FinishDate>2031-08-26T12:00:00</FinishDate>
+			<Id>R360</Id>
+			<IsLongestPath>1</IsLongestPath>
+			<Name>Doors open</Name>
+			<NotesToResources></NotesToResources>
+			<ObjectId>1360</ObjectId>
+			<PercentCompleteType>Duration</PercentCompleteType>
+			<PlannedDuration>0.000000</PlannedDuration>
+			<PlannedFinishDate>2031-08-26T12:00:00</PlannedFinishDate>
+			<PlannedStartDate>2031-08-26T12:00:00</PlannedStartDate>
+			<PrimaryConstraintDate xsi:nil="true" />
+			<PrimaryConstraintType></PrimaryConstraintType>
+			<ProjectObjectId>1</ProjectObjectId>
+			<RemainingDuration>0.000000</RemainingDuration>
+			<RemainingEarlyFinishDate>2031-08-26T12:00:00</RemainingEarlyFinishDate>
+			<RemainingEarlyStartDate>2031-08-26T12:00:00</RemainingEarlyStartDate>
+			<RemainingLateFinishDate>2031-08-26T12:00:00</RemainingLateFinishDate>
+			<RemainingLateStartDate>2031-08-26T12:00:00</RemainingLateStartDate>
+			<StartDate>2031-08-26T12:00:00</StartDate>
+			<Status>Not Started</Status>
+			<Type>Finish Milestone</Type>
+			<WBSObjectId>150</WBSObjectId>
+		</Activity>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5001</ObjectId>
+			<PredecessorActivityObjectId>1010</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1020</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>40.000000</Lag>
+			<ObjectId>5002</ObjectId>
+			<PredecessorActivityObjectId>1010</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1030</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Start to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5003</ObjectId>
+			<PredecessorActivityObjectId>1020</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1040</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>16.000000</Lag>
+			<ObjectId>5004</ObjectId>
+			<PredecessorActivityObjectId>1030</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1040</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Finish</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>176.000000</Lag>
+			<ObjectId>5005</ObjectId>
+			<PredecessorActivityObjectId>1040</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1050</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Start to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5006</ObjectId>
+			<PredecessorActivityObjectId>1040</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1060</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5007</ObjectId>
+			<PredecessorActivityObjectId>1060</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1070</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5008</ObjectId>
+			<PredecessorActivityObjectId>1010</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1080</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5009</ObjectId>
+			<PredecessorActivityObjectId>1080</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1090</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5010</ObjectId>
+			<PredecessorActivityObjectId>1070</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1100</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>10.000000</Lag>
+			<ObjectId>5011</ObjectId>
+			<PredecessorActivityObjectId>1090</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1100</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>20.000000</Lag>
+			<ObjectId>5012</ObjectId>
+			<PredecessorActivityObjectId>1100</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1110</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Start to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>5.000000</Lag>
+			<ObjectId>5013</ObjectId>
+			<PredecessorActivityObjectId>1110</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1120</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Finish</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>-10.000000</Lag>
+			<ObjectId>5014</ObjectId>
+			<PredecessorActivityObjectId>1100</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1120</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>-40.000000</Lag>
+			<ObjectId>5015</ObjectId>
+			<PredecessorActivityObjectId>1070</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1130</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>30.000000</Lag>
+			<ObjectId>5016</ObjectId>
+			<PredecessorActivityObjectId>1120</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1140</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5017</ObjectId>
+			<PredecessorActivityObjectId>1130</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1140</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5018</ObjectId>
+			<PredecessorActivityObjectId>1140</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1150</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5019</ObjectId>
+			<PredecessorActivityObjectId>1150</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1160</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5020</ObjectId>
+			<PredecessorActivityObjectId>1160</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1170</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>20.000000</Lag>
+			<ObjectId>5021</ObjectId>
+			<PredecessorActivityObjectId>1160</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1180</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Start to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5022</ObjectId>
+			<PredecessorActivityObjectId>1070</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1190</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5023</ObjectId>
+			<PredecessorActivityObjectId>1190</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1200</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>10.000000</Lag>
+			<ObjectId>5024</ObjectId>
+			<PredecessorActivityObjectId>1180</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1200</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Finish</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5025</ObjectId>
+			<PredecessorActivityObjectId>1170</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1210</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5026</ObjectId>
+			<PredecessorActivityObjectId>1180</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1210</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5027</ObjectId>
+			<PredecessorActivityObjectId>1200</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1210</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5028</ObjectId>
+			<PredecessorActivityObjectId>1160</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1220</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>5.000000</Lag>
+			<ObjectId>5029</ObjectId>
+			<PredecessorActivityObjectId>1160</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1230</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5030</ObjectId>
+			<PredecessorActivityObjectId>1210</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1240</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>10.000000</Lag>
+			<ObjectId>5031</ObjectId>
+			<PredecessorActivityObjectId>1220</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1240</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Finish</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5032</ObjectId>
+			<PredecessorActivityObjectId>1240</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1250</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5033</ObjectId>
+			<PredecessorActivityObjectId>1230</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1250</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5034</ObjectId>
+			<PredecessorActivityObjectId>1050</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1260</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>40.000000</Lag>
+			<ObjectId>5035</ObjectId>
+			<PredecessorActivityObjectId>1250</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1270</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Start to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>20.000000</Lag>
+			<ObjectId>5036</ObjectId>
+			<PredecessorActivityObjectId>1250</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1270</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Finish</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>24.000000</Lag>
+			<ObjectId>5037</ObjectId>
+			<PredecessorActivityObjectId>1270</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1280</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5038</ObjectId>
+			<PredecessorActivityObjectId>1280</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1290</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5039</ObjectId>
+			<PredecessorActivityObjectId>1260</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1290</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5040</ObjectId>
+			<PredecessorActivityObjectId>1120</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1155</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Start to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5041</ObjectId>
+			<PredecessorActivityObjectId>1170</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1155</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Finish</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5042</ObjectId>
+			<PredecessorActivityObjectId>1220</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1300</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Start to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5043</ObjectId>
+			<PredecessorActivityObjectId>1290</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1300</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Finish</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5044</ObjectId>
+			<PredecessorActivityObjectId>1170</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1310</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5045</ObjectId>
+			<PredecessorActivityObjectId>1280</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1320</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5046</ObjectId>
+			<PredecessorActivityObjectId>1290</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1330</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5047</ObjectId>
+			<PredecessorActivityObjectId>1320</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1330</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>8.000000</Lag>
+			<ObjectId>5048</ObjectId>
+			<PredecessorActivityObjectId>1330</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1340</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Start to Finish</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5049</ObjectId>
+			<PredecessorActivityObjectId>1310</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1350</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5050</ObjectId>
+			<PredecessorActivityObjectId>1330</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1360</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5051</ObjectId>
+			<PredecessorActivityObjectId>1340</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1360</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+		<Relationship>
+			<Lag>0.000000</Lag>
+			<ObjectId>5052</ObjectId>
+			<PredecessorActivityObjectId>1350</PredecessorActivityObjectId>
+			<PredecessorProjectObjectId>1</PredecessorProjectObjectId>
+			<SuccessorActivityObjectId>1360</SuccessorActivityObjectId>
+			<SuccessorProjectObjectId>1</SuccessorProjectObjectId>
+			<Type>Finish to Start</Type>
+		</Relationship>
+	</Project>
+</APIBusinessObjects>

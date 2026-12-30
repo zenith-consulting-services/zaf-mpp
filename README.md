@@ -18,8 +18,10 @@ Formats:
 - **Primavera P6 PMXML** — the `APIBusinessObjects` XML export.
 
 Every format parses into the same `Project` model, so consumers are
-format-agnostic. A P6 export containing several projects yields the
-exported one (cross-project relations are dropped).
+format-agnostic. A P6 export containing several projects yields the first
+exported one that has activities, or the first exported one when none has
+(cross-project relations are dropped). MPXJ's `read` returns the first
+exported project even when it has no activities.
 
 In scope: project properties, task hierarchy and scheduling fields
 (dates, duration, work, percent complete, milestones, constraints, manual

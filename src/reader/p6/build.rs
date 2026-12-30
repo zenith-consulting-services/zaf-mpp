@@ -7,7 +7,7 @@
 //! Assembles a [`Project`] from the format-neutral [`P6Data`] produced by
 //! the XER and PMXML parsers.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::*;
 use crate::error::{corrupt, MppError, MppResult};
@@ -18,15 +18,25 @@ use crate::model::{
 use crate::reader::depth::{charge_wbs_text, MAX_OUTLINE_DEPTH};
 
 pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
-    // An XER export can contain several projects (the exported one plus any
-    // it has cross-project relations into). Like MPXJ's single-project
-    // `read()`, this returns the exported project: the one whose export
-    // flag is set, or the first if none is flagged. Cross-project relations
+    // An export can contain several projects: the exported ones plus any
+    // they have cross-project relations into. This returns the first
+    // exported project (its export flag is set) that has activities. When
+    // none has, it is the first exported project, or the first of all if
+    // none is flagged. That fallback is the whole rule in MPXJ's
+    // single-project `read()`, which can so return a project with no
+    // activities while another in the file has them. Cross-project relations
     // are dropped (MPXJ only links them on request via `readAll`).
-    let project = data
-        .projects
-        .iter()
-        .find(|p| p.export_flag)
+    let exported = || data.projects.iter().filter(|p| p.export_flag);
+    let with_activities: HashSet<Option<i32>> = data.activities.iter().map(|a| a.proj_id).collect();
+    // An activity or project without a project id goes with any, as below.
+    let has_activities = |p: &&P6Project| {
+        with_activities.contains(&p.proj_id)
+            || with_activities.contains(&None)
+            || (p.proj_id.is_none() && !with_activities.is_empty())
+    };
+    let project = exported()
+        .find(has_activities)
+        .or_else(|| exported().next())
         .or_else(|| data.projects.first())
         .ok_or_else(|| corrupt("P6 file contains no project rows"))?;
     let proj_id = project.proj_id;
@@ -82,7 +92,7 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
         .iter()
         .filter(|w| proj_id.is_none() || w.proj_id == proj_id || w.proj_id.is_none())
         .collect();
-    let wbs_ids: std::collections::HashSet<i32> = wbs_rows.iter().map(|w| w.wbs_id).collect();
+    let wbs_ids: HashSet<i32> = wbs_rows.iter().map(|w| w.wbs_id).collect();
 
     let mut clash = ClashMap::default();
     for w in &wbs_rows {
@@ -154,7 +164,7 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
     // WBS ids already walked: what is filed under an id is emitted once.
     // `wbs_text` is the total length of the WBS codes handed out so far.
     let mut wbs_text = 0usize;
-    let mut expanded: std::collections::HashSet<i32> = std::collections::HashSet::new();
+    let mut expanded: HashSet<i32> = std::collections::HashSet::new();
     let mut stack = vec![Frame {
         children: wbs_children
             .get(&None)

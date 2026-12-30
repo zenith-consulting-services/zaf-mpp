@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.1
+
+### Changed output
+
+- XER and PMXML: a file with several exported projects now gives the first
+  one that has activities. It gave the first one even when that was empty,
+  as MPXJ does. Files with one project, and files where no exported project
+  has activities, read as before.
+
 ## 0.5.0
 
 ### Breaking for Rust callers

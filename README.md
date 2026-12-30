@@ -171,11 +171,14 @@ quirks, comes from the MPXJ source. Credit for that work
 belongs to Jon Iles and the MPXJ contributors.
 
 This crate is licensed under the GNU Lesser General Public License,
-version 2.1 or later (see `LICENSE`), the same terms as MPXJ itself. An
-application that links zaf-mpp dynamically (the `cdylib` build target) is
-not itself covered by the LGPL: it can be licensed under any terms. Such
-an application must ship the LGPL licence text and must allow the user to
-relink it against a modified version of zaf-mpp, per LGPL section 6.
+version 2.1 or later (see `LICENSE`), the same terms as MPXJ itself.
+
+Under LGPL version 3 section 4, an application that loads zaf-mpp as a
+separate library can keep its own licence, as long as that licence does
+not stop the user modifying zaf-mpp or reverse engineering the
+application to debug those modifications. It must also say that it uses
+zaf-mpp, include the GPL and LGPL texts, and let the user run it with a
+modified zaf-mpp.
 
 ## Credits
 

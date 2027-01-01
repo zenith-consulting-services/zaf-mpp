@@ -30,7 +30,7 @@ calendar-exception-precedence-monthly.mpp	118843	41e14fe9f8142a9a
 calendar-exception-precedence-weekly.mpp	72801	29ac5239b612a4ba
 calendar-exception-precedence-yearly.mpp	119426	12a02caf152652ca
 calendar-exception-precedence.mpp	94573	9243cf616948b581
-calendar/invalid/invalid-8.4.xer	34070	785ece19e9b4c6a3
+calendar/invalid/invalid-8.4.xer	34123	70d659ad3c3104e8
 calendar/multi-day-exceptions/multi-day-exceptions-project2010-mpp14.mpp	4056	3e79f1adf9411693
 enterprise.xml	94	76010a7843c05bb6
 generated/assignment-assignments/assignment-assignments-project2000-mpp9.mpp	74	1252510e5c6aae0a

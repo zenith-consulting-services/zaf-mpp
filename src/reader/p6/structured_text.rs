@@ -32,6 +32,8 @@ pub(crate) struct StructuredTextRecord {
     pub record_name: Option<String>,
     pub attributes: HashMap<String, String>,
     pub children: Vec<StructuredTextRecord>,
+    /// On the record [`parse`] returns: the text could not all be read.
+    pub malformed: bool,
 }
 
 impl StructuredTextRecord {
@@ -50,7 +52,8 @@ impl StructuredTextRecord {
 /// Parse structured text. Mirrors MPXJ's parser with
 /// `setRaiseExceptionOnParseError(false)`: on malformed input it returns
 /// whatever was successfully parsed up to that point rather than failing,
-/// which is what both MPXJ readers use for `clndr_data`.
+/// which is what both MPXJ readers use for `clndr_data`. `malformed` is then
+/// set on the record returned.
 ///
 /// The one exception is records nested deeper than
 /// [`MAX_NESTING_DEPTH`], which fail the whole parse with [`TooDeep`].
@@ -98,9 +101,15 @@ impl Parser {
                 Ok('(') => match self.parse_record() {
                     Ok(child) => root.children.push(child),
                     Err(ParseAbort::TooDeep) => return Err(TooDeep),
-                    Err(ParseAbort::Malformed) => break,
+                    Err(ParseAbort::Malformed) => {
+                        root.malformed = true;
+                        break;
+                    }
                 },
-                Ok(_) => break,
+                Ok(_) => {
+                    root.malformed = true;
+                    break;
+                }
             }
         }
         Ok(root)
@@ -241,6 +250,7 @@ mod tests {
     #[test]
     fn parses_nested_calendar_structure() {
         let root = parse(SAMPLE).unwrap();
+        assert!(!root.malformed);
         let cal = root.child("CalendarData").expect("CalendarData");
         let days = cal.child("DaysOfWeek").expect("DaysOfWeek");
         assert_eq!(days.children.len(), 2);
@@ -275,6 +285,7 @@ mod tests {
         // Second record is truncated mid-attributes: the first record must
         // still be returned, matching MPXJ's lenient mode.
         let root = parse("(0||First()())(0||Second(a|b").unwrap();
+        assert!(root.malformed);
         assert_eq!(root.children.len(), 1);
         assert_eq!(root.children[0].record_name.as_deref(), Some("First"));
     }

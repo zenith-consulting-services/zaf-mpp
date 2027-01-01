@@ -25,6 +25,7 @@ mod lookup;
 pub mod model;
 mod reader;
 mod rtf;
+mod stream;
 pub mod util;
 
 use std::fs;

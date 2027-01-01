@@ -11,8 +11,12 @@
 //! [`read_project_bytes`] to auto-detect, or the per-format entry points
 //! ([`read_mpp`], [`read_xer`], [`read_pmxml`]) when the format is known.
 
+#![deny(unsafe_code)]
+
 pub mod container;
 pub mod error;
+// Pointers and buffers that cross the C interface cannot be handled without it.
+#[allow(unsafe_code)]
 pub mod ffi;
 pub mod frb_api;
 mod lookup;

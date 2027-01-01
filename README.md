@@ -157,6 +157,9 @@ a host that handles untrusted files should parse them in a separate
 process, so running out of memory ends only that process (which can
 also enforce a time limit).
 
+Only the C interface (`src/ffi.rs`) uses `unsafe`; the compiler refuses it
+in the rest of the library.
+
 **WebAssembly.** `scripts/build-wasm.sh` builds `target/wasm/zaf_mpp.wasm`
 (no wasm-bindgen; it imports nothing, so instantiate it with an empty
 import object). To parse: `zaf_mpp_alloc(n)`, copy the file bytes into

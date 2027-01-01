@@ -19,17 +19,34 @@ Formats:
 
 Every format parses into the same `Project` model, so consumers are
 format-agnostic. A P6 export containing several projects yields the first
-exported one that has activities, or the first exported one when none has
-(cross-project relations are dropped). MPXJ's `read` returns the first
-exported project even when it has no activities.
+exported one that has activities, or the first exported one when none has.
+MPXJ's `read` returns the first exported project even when it has no
+activities. The other projects are listed in `other_projects`, and links
+between them and the one read in `external_links`.
 
 In scope: project properties, task hierarchy and scheduling fields
 (dates, duration, work, percent complete, milestones, constraints, manual
 vs auto scheduling, critical path and slack), task dependencies with lag,
-resources, resource assignments, baselines 0 through 10 (for P6, baseline
-0 is populated from the planned/"target" values, matching MPXJ's
-planned-attributes baseline strategy), calendar working time
-including exceptions, and MPP14 task custom fields.
+resources, resource assignments, baselines 0 through 10, calendar working
+time including exceptions, deadlines and inactive tasks (MPP14), and MPP14
+task custom fields. For P6 also Activity ID and type, secondary constraint,
+"must finish by" and how out-of-sequence progress is scheduled.
+
+`properties.baseline_source` says what baseline 0 is: `Baseline`, saved in
+a Microsoft Project file; `BaselineProject`, the project's current baseline
+from a PMXML export that includes it; or `PlannedDates`, the activities' own
+planned ("target") values, when a P6 file has no baseline. An XER file never
+has one. Planned dates are not an agreed baseline.
+
+A P6 activity's `percent_complete` is the one its percent complete type
+chooses: duration, physical or units.
+
+Hours become days with `properties.minutes_per_day`, except that a P6
+activity on a calendar with other hours has its own `minutes_per_day`,
+`minutes_per_week` and `minutes_per_month`.
+
+What a file has and this crate does not read is counted in `unread`, where
+it can be, for example `{"what": "user field values", "count": 12}`.
 
 P6 usually leaves float out of a PMXML file. It is then calculated from
 the remaining early and late dates in the file, as MPXJ does. Nothing is
@@ -111,7 +128,8 @@ MiB), past which the error kind is `output_too_large`, and a P6 WBS
 separator is used in full (`.` if the project's setting is empty) and
 counts towards that total. The text and aliases of MPP custom fields
 total at most 16 times the file's size plus 1 MiB, past which the error
-kind is `output_too_large` too. PMXML with more than 128 XML namespace
+kind is `output_too_large` too. Repeating calendar exceptions in an MPP
+file give at most 1,000,000 days, past which it is `corrupt`. PMXML with more than 128 XML namespace
 declarations in scope at one element, or more than 1024 attributes on
 one, is refused with an error of kind `corrupt`. P6 dates outside the
 years 1000 to 9999 are read as missing.

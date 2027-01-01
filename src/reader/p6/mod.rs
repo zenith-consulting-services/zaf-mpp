@@ -30,6 +30,9 @@ pub(crate) use build::blank_task;
 pub(crate) use build::build_project;
 pub(crate) use float::{calculate_missing_float, CalculatedFloat, LagCalendar, TotalFloatType};
 
+use std::borrow::Cow;
+
+use crate::id_map::{id_set, IdMap, IdSet};
 use crate::model::{
     ActivityType, ConstraintType, PercentCompleteType, ProgressMode, RelationType, ResourceType,
 };
@@ -40,15 +43,15 @@ use crate::util::{MppDate, MppDateTime, MppDuration, TimeUnit};
 /// terser of the two formats' vocabularies; the PMXML parser translates its
 /// element names into these.
 #[derive(Debug, Default)]
-pub(crate) struct P6Data {
+pub(crate) struct P6Data<'a> {
     /// Size of the file in bytes, which limits the text copied from it.
     pub file_len: usize,
-    pub projects: Vec<P6Project>,
-    pub calendars: Vec<P6Calendar>,
-    pub wbs: Vec<P6Wbs>,
-    pub activities: Vec<P6Activity>,
-    pub relations: Vec<P6Relation>,
-    pub resources: Vec<P6Resource>,
+    pub projects: Vec<P6Project<'a>>,
+    pub calendars: Vec<P6Calendar<'a>>,
+    pub wbs: Vec<P6Wbs<'a>>,
+    pub activities: Vec<P6Activity<'a>>,
+    pub relations: Vec<P6Relation<'a>>,
+    pub resources: Vec<P6Resource<'a>>,
     pub assignments: Vec<P6Assignment>,
     /// Global preferences (PMXML only): hours per day/week/month, week
     /// start day. XER has no global equivalent; the builder falls back to
@@ -62,20 +65,20 @@ pub(crate) struct P6Data {
     pub week_start_day: Option<i32>,
     /// Default currency (XER `currtype` row matching the header currency,
     /// PMXML base currency).
-    pub currency_symbol: Option<String>,
-    pub currency_code: Option<String>,
+    pub currency_symbol: Option<Cow<'a, str>>,
+    pub currency_code: Option<Cow<'a, str>>,
     pub currency_digits: Option<i32>,
     /// Baseline projects (PMXML only), each on its own.
-    pub baselines: Vec<P6Baseline>,
+    pub baselines: Vec<P6Baseline<'a>>,
     pub unread: UnreadCounts,
 }
 
 /// A `<BaselineProject>`: a copy of a project as it was.
 #[derive(Debug, Default)]
-pub(crate) struct P6Baseline {
+pub(crate) struct P6Baseline<'a> {
     pub object_id: Option<i32>,
     pub data_date: Option<MppDateTime>,
-    pub activities: Vec<P6Activity>,
+    pub activities: Vec<P6Activity<'a>>,
     pub assignments: Vec<P6Assignment>,
 }
 
@@ -105,11 +108,11 @@ impl UnreadCounts {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct P6Project {
+pub(crate) struct P6Project<'a> {
     pub proj_id: Option<i32>,
-    pub short_name: Option<String>,
+    pub short_name: Option<Cow<'a, str>>,
     /// The project's name (PMXML only; in XER it is the root WBS name).
-    pub name: Option<String>,
+    pub name: Option<Cow<'a, str>>,
     pub export_flag: bool,
     /// P6 "data date" — maps to the MPP status date.
     pub last_recalc_date: Option<MppDateTime>,
@@ -129,34 +132,31 @@ pub(crate) struct P6Project {
     /// Calendar for relationship lag (PMXML only).
     pub lag_calendar: LagCalendar,
     pub clndr_id: Option<i32>,
-    pub wbs_code_separator: Option<String>,
+    pub wbs_code_separator: Option<Cow<'a, str>>,
     pub guid: Option<[u8; 16]>,
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct P6Wbs {
+pub(crate) struct P6Wbs<'a> {
     pub wbs_id: i32,
     pub parent_wbs_id: Option<i32>,
     pub proj_id: Option<i32>,
-    pub name: Option<String>,
-    pub short_name: Option<String>,
+    pub name: Option<Cow<'a, str>>,
+    pub short_name: Option<Cow<'a, str>>,
     pub seq_num: Option<i32>,
 }
 
-#[derive(Debug, Default)]
-pub(crate) struct P6Activity {
+#[derive(Debug)]
+pub(crate) struct P6Activity<'a> {
     pub task_id: i32,
     pub proj_id: Option<i32>,
     pub wbs_id: Option<i32>,
-    pub name: Option<String>,
+    pub name: Option<Cow<'a, str>>,
     /// Activity ID as displayed in P6 (e.g. "A1010").
-    pub task_code: Option<String>,
-    /// XER `task_type` code (`TT_Task`, `TT_Mile`, ...). The PMXML parser
-    /// translates the XML names ("Task Dependent", "Start Milestone", ...)
-    /// into these codes.
-    pub task_type: Option<String>,
-    /// XER `status_code` (`TK_NotStart`, `TK_Active`, `TK_Complete`).
-    pub status_code: Option<String>,
+    pub task_code: Option<Cow<'a, str>>,
+    pub activity_type: Option<ActivityType>,
+    /// Marked as completed.
+    pub completed: bool,
     pub clndr_id: Option<i32>,
 
     pub target_drtn_hr_cnt: Option<f64>,
@@ -167,9 +167,7 @@ pub(crate) struct P6Activity {
     pub actual_drtn_hr_cnt: Option<f64>,
     /// Duration % complete 0-100 (PMXML only; XER derives it).
     pub duration_pct_complete: Option<f64>,
-    /// XER `complete_pct_type` (`CP_Drtn`, `CP_Phys`, `CP_Units`); PMXML
-    /// names are translated.
-    pub complete_pct_type: Option<String>,
+    pub percent_complete_type: Option<PercentCompleteType>,
     /// Physical % complete, 0-100.
     pub phys_complete_pct: Option<f64>,
     /// Units % complete 0-100 (PMXML only; XER derives it).
@@ -197,9 +195,9 @@ pub(crate) struct P6Activity {
     /// Expected finish (PMXML only).
     pub expect_end_date: Option<MppDateTime>,
 
-    pub cstr_type: Option<String>,
+    pub cstr_type: ConstraintType,
     pub cstr_date: Option<MppDateTime>,
-    pub cstr_type2: Option<String>,
+    pub cstr_type2: Option<ConstraintType>,
     pub cstr_date2: Option<MppDateTime>,
 
     pub total_float_hr_cnt: Option<f64>,
@@ -219,46 +217,43 @@ pub(crate) struct P6Activity {
     pub target_equip_qty: Option<f64>,
 }
 
-#[derive(Debug, Default)]
-pub(crate) struct P6Relation {
+#[derive(Debug)]
+pub(crate) struct P6Relation<'a> {
     pub task_pred_id: Option<i32>,
     /// Successor activity.
     pub task_id: i32,
     /// Predecessor activity.
     pub pred_task_id: i32,
-    /// XER `pred_type` code (`PR_FS`, ...); PMXML names are translated.
-    pub pred_type: Option<String>,
+    pub relation_type: RelationType,
     pub lag_hr_cnt: Option<f64>,
     /// Projects of the successor and the predecessor.
     pub proj_id: Option<i32>,
     pub pred_proj_id: Option<i32>,
     /// The two activities by name, for a PMXML relation between projects.
-    pub names: Option<Box<RelationNames>>,
+    pub names: Option<Box<RelationNames<'a>>>,
 }
 
 /// The ends of a relation as PMXML names them.
 #[derive(Debug, Default)]
-pub(crate) struct RelationNames {
-    pub successor: EndName,
-    pub predecessor: EndName,
+pub(crate) struct RelationNames<'a> {
+    pub successor: EndName<'a>,
+    pub predecessor: EndName<'a>,
 }
 
 /// One end of a relation: Project ID and Activity ID.
 #[derive(Debug, Default, Clone)]
-pub(crate) struct EndName {
-    pub project: Option<String>,
-    pub activity: Option<String>,
+pub(crate) struct EndName<'a> {
+    pub project: Option<Cow<'a, str>>,
+    pub activity: Option<Cow<'a, str>>,
 }
 
-#[derive(Debug, Default)]
-pub(crate) struct P6Resource {
+#[derive(Debug)]
+pub(crate) struct P6Resource<'a> {
     pub rsrc_id: i32,
-    pub name: Option<String>,
-    pub short_name: Option<String>,
-    pub email_addr: Option<String>,
-    /// XER `rsrc_type` (`RT_Labor`, `RT_Mat`, `RT_Equip`); PMXML names are
-    /// translated.
-    pub rsrc_type: Option<String>,
+    pub name: Option<Cow<'a, str>>,
+    pub short_name: Option<Cow<'a, str>>,
+    pub email_addr: Option<Cow<'a, str>>,
+    pub resource_type: ResourceType,
     pub clndr_id: Option<i32>,
     /// Standard rate per hour, from the most recent rate-table entry.
     pub cost_per_qty: Option<f64>,
@@ -308,9 +303,9 @@ pub(crate) struct P6CalendarException {
 }
 
 #[derive(Debug, Default, Clone)]
-pub(crate) struct P6Calendar {
+pub(crate) struct P6Calendar<'a> {
     pub clndr_id: i32,
-    pub name: Option<String>,
+    pub name: Option<Cow<'a, str>>,
     pub base_clndr_id: Option<i32>,
     pub is_default: bool,
     /// Days indexed Sunday = 0 through Saturday = 6, matching
@@ -377,8 +372,11 @@ pub(crate) fn resource_type_from_xer(value: Option<&str>) -> ResourceType {
 
 /// Milestone flag by activity type, ported from the `MILESTONE_MAP` in
 /// `TableProjectReader` / `XmlProjectReader`.
-pub(crate) fn is_milestone(task_type: Option<&str>) -> bool {
-    matches!(task_type, Some("TT_Mile") | Some("TT_FinMile"))
+pub(crate) fn is_milestone(activity_type: Option<ActivityType>) -> bool {
+    matches!(
+        activity_type,
+        Some(ActivityType::StartMilestone | ActivityType::FinishMilestone)
+    )
 }
 
 /// Ported from `ActivityTypeHelper.getInstanceFromXer`.
@@ -437,17 +435,6 @@ pub(crate) fn activity_type_from_xml(value: &str) -> Option<&'static str> {
         "Start Milestone" => Some("TT_Mile"),
         "Finish Milestone" => Some("TT_FinMile"),
         "WBS Summary" => Some("TT_WBS"),
-        _ => None,
-    }
-}
-
-/// Translate a PMXML activity status name to the XER code. Ported from
-/// `ActivityStatusHelper`.
-pub(crate) fn activity_status_from_xml(value: &str) -> Option<&'static str> {
-    match value {
-        "Not Started" => Some("TK_NotStart"),
-        "In Progress" => Some("TK_Active"),
-        "Completed" => Some("TK_Complete"),
         _ => None,
     }
 }
@@ -595,8 +582,8 @@ pub(crate) const EXCEPTION_EPOCH: MppDate = MppDate::new(1899, 12, 30);
 /// chooses. Ported from that class.
 #[derive(Debug, Default)]
 pub(crate) struct ClashMap {
-    used: std::collections::HashSet<i32>,
-    remapped: std::collections::HashMap<i32, i32>,
+    used: IdSet,
+    remapped: IdMap<i32>,
     /// One above the highest ID used; wider than an ID so it cannot
     /// overflow.
     next: i64,
@@ -605,6 +592,14 @@ pub(crate) struct ClashMap {
 }
 
 impl ClashMap {
+    /// With room for `ids` IDs.
+    pub fn with_capacity(ids: usize) -> Self {
+        ClashMap {
+            used: id_set(ids),
+            ..ClashMap::default()
+        }
+    }
+
     /// Register `id`, remapping it if already taken. Returns the ID to use.
     pub fn add(&mut self, id: i32) -> i32 {
         if self.used.insert(id) {
@@ -642,8 +637,7 @@ impl ClashMap {
 
 /// The most recent rate-table entry per resource: (start date, rate per
 /// hour, max units per hour).
-pub(crate) type LatestRates =
-    std::collections::HashMap<i32, (Option<MppDateTime>, Option<f64>, Option<f64>)>;
+pub(crate) type LatestRates = IdMap<(Option<MppDateTime>, Option<f64>, Option<f64>)>;
 
 #[cfg(test)]
 mod tests {
@@ -733,9 +727,9 @@ mod tests {
 
     #[test]
     fn milestone_map_matches_mpxj() {
-        assert!(is_milestone(Some("TT_Mile")));
-        assert!(is_milestone(Some("TT_FinMile")));
-        assert!(!is_milestone(Some("TT_Task")));
+        assert!(is_milestone(activity_type_from_xer(Some("TT_Mile"))));
+        assert!(is_milestone(activity_type_from_xer(Some("TT_FinMile"))));
+        assert!(!is_milestone(activity_type_from_xer(Some("TT_Task"))));
         assert!(!is_milestone(None));
     }
 
@@ -773,7 +767,6 @@ mod tests {
     #[test]
     fn xml_name_translations() {
         assert_eq!(activity_type_from_xml("Start Milestone"), Some("TT_Mile"));
-        assert_eq!(activity_status_from_xml("Completed"), Some("TK_Complete"));
         assert_eq!(relation_type_from_xml("Start to Start"), Some("PR_SS"));
         assert_eq!(
             constraint_type_from_xml("Mandatory Finish"),

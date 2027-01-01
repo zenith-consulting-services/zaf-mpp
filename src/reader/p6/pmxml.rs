@@ -8,6 +8,8 @@
 //! shared [`P6Data`] representation, so the semantic mapping in
 //! `reader::p6::build` is common to both formats.
 
+use std::borrow::Cow;
+
 use roxmltree::Node;
 
 use super::*;
@@ -23,7 +25,7 @@ pub(crate) fn read_pmxml_bytes(bytes: &[u8]) -> MppResult<Project> {
     build_project(data)
 }
 
-fn parse(bytes: &[u8]) -> MppResult<P6Data> {
+fn parse(bytes: &[u8]) -> MppResult<P6Data<'static>> {
     let text = String::from_utf8_lossy(bytes);
     // roxmltree has no options for these limits: check them first.
     check_xml(&text, "PMXML")?;
@@ -82,9 +84,9 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
             name: child_string(resource, "Name"),
             short_name: child_string(resource, "Id"),
             email_addr: child_string(resource, "EmailAddress"),
-            rsrc_type: child_str(resource, "ResourceType")
-                .and_then(resource_type_from_xml)
-                .map(str::to_string),
+            resource_type: resource_type_from_xer(
+                child_str(resource, "ResourceType").and_then(resource_type_from_xml),
+            ),
             clndr_id: child_i32(resource, "CalendarObjectId"),
             cost_per_qty: None,
             max_qty_per_hr: child_f64(resource, "MaxUnitsPerTime"),
@@ -94,7 +96,7 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
     // (such as one row per shift period) going to the row later in the
     // file. See the matching comment in `xer.rs` for why this differs from
     // MPXJ's "entry in force when read".
-    let mut latest_rate = LatestRates::new();
+    let mut latest_rate = LatestRates::default();
     for rate in children(root, "ResourceRate") {
         let Some(rsrc_id) = child_i32(rate, "ResourceObjectId") else {
             continue;
@@ -246,12 +248,10 @@ fn parse_project(data: &mut P6Data, project: Node) {
             wbs_id: child_i32(activity, "WBSObjectId"),
             name: child_string(activity, "Name"),
             task_code: child_string(activity, "Id"),
-            task_type: child_str(activity, "Type")
-                .and_then(activity_type_from_xml)
-                .map(str::to_string),
-            status_code: child_str(activity, "Status")
-                .and_then(activity_status_from_xml)
-                .map(str::to_string),
+            activity_type: activity_type_from_xer(
+                child_str(activity, "Type").and_then(activity_type_from_xml),
+            ),
+            completed: child_str(activity, "Status") == Some("Completed"),
             clndr_id: child_i32(activity, "CalendarObjectId"),
             target_drtn_hr_cnt: child_f64(activity, "PlannedDuration"),
             remain_drtn_hr_cnt: child_f64(activity, "RemainingDuration"),
@@ -261,9 +261,9 @@ fn parse_project(data: &mut P6Data, project: Node) {
             // ported from XmlProjectReader.reversePercentage.
             duration_pct_complete: child_f64(activity, "DurationPercentComplete")
                 .map(|f| f * 100.0),
-            complete_pct_type: child_str(activity, "PercentCompleteType")
-                .and_then(percent_complete_type_from_xml)
-                .map(str::to_string),
+            percent_complete_type: percent_complete_type_from_xer(
+                child_str(activity, "PercentCompleteType").and_then(percent_complete_type_from_xml),
+            ),
             phys_complete_pct: child_f64(activity, "PhysicalPercentComplete").map(|f| f * 100.0),
             units_pct_complete: child_f64(activity, "UnitsPercentComplete").map(|f| f * 100.0),
             pct_complete: child_f64(activity, "PercentComplete").map(|f| f * 100.0),
@@ -285,13 +285,13 @@ fn parse_project(data: &mut P6Data, project: Node) {
             start_date: child_datetime(activity, "StartDate"),
             finish_date: child_datetime(activity, "FinishDate"),
             expect_end_date: child_datetime(activity, "ExpectedFinishDate"),
-            cstr_type: child_str(activity, "PrimaryConstraintType")
-                .and_then(constraint_type_from_xml)
-                .map(str::to_string),
+            cstr_type: constraint_type_from_xer(
+                child_str(activity, "PrimaryConstraintType").and_then(constraint_type_from_xml),
+            ),
             cstr_date: child_datetime(activity, "PrimaryConstraintDate"),
             cstr_type2: child_str(activity, "SecondaryConstraintType")
                 .and_then(constraint_type_from_xml)
-                .map(str::to_string),
+                .map(|code| constraint_type_from_xer(Some(code))),
             cstr_date2: child_datetime(activity, "SecondaryConstraintDate"),
             total_float_hr_cnt: child_f64(activity, "TotalFloat"),
             free_float_hr_cnt: child_f64(activity, "FreeFloat"),
@@ -323,9 +323,9 @@ fn parse_project(data: &mut P6Data, project: Node) {
             task_pred_id: child_i32(relation, "ObjectId"),
             task_id: succ,
             pred_task_id: pred,
-            pred_type: child_str(relation, "Type")
-                .and_then(relation_type_from_xml)
-                .map(str::to_string),
+            relation_type: relation_type_from_xer(
+                child_str(relation, "Type").and_then(relation_type_from_xml),
+            ),
             lag_hr_cnt: child_f64(relation, "Lag"),
             proj_id: successor_project,
             pred_proj_id: predecessor_project,
@@ -372,7 +372,7 @@ fn parse_project(data: &mut P6Data, project: Node) {
 
 /// Parse one `<Calendar>` element, ported from
 /// XmlReaderHelper.processCalendar.
-fn parse_calendar(calendar: Node) -> P6Calendar {
+fn parse_calendar(calendar: Node) -> P6Calendar<'static> {
     let mut result = P6Calendar {
         clndr_id: child_i32(calendar, "ObjectId").unwrap_or(0),
         name: child_string(calendar, "Name"),
@@ -498,8 +498,9 @@ fn child_str<'a>(node: Node<'a, '_>, name: &str) -> Option<&'a str> {
     }
 }
 
-fn child_string(node: Node, name: &str) -> Option<String> {
-    child_str(node, name).map(str::to_string)
+/// Owned, so that the XML document can be freed before the project is built.
+fn child_string(node: Node, name: &str) -> Option<Cow<'static, str>> {
+    child_str(node, name).map(|text| Cow::Owned(text.to_string()))
 }
 
 fn child_i32(node: Node, name: &str) -> Option<i32> {

@@ -15,6 +15,7 @@ pub mod container;
 pub mod error;
 pub mod ffi;
 pub mod frb_api;
+mod id_map;
 mod lookup;
 pub mod model;
 mod reader;

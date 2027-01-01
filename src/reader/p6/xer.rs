@@ -10,6 +10,7 @@
 //! crate models are translated into the shared [`P6Data`] representation;
 //! the rows of some others are counted, and the rest is skipped.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use super::structured_text;
@@ -20,7 +21,8 @@ use crate::reader::depth::MAX_NESTING_DEPTH;
 
 /// Read and parse an XER file already loaded into memory.
 pub(crate) fn read_xer_bytes(bytes: &[u8]) -> MppResult<Project> {
-    let mut data = parse(bytes)?;
+    let text = decode(bytes);
+    let mut data = parse(&text)?;
     data.file_len = bytes.len();
     build_project(data)
 }
@@ -29,9 +31,9 @@ pub(crate) fn read_xer_bytes(bytes: &[u8]) -> MppResult<Project> {
 /// override; with no caller-supplied charset this port instead tries UTF-8
 /// first (newer P6 versions can export UTF-8) and falls back to
 /// Windows-1252, which cannot fail (every byte maps somewhere).
-fn decode(bytes: &[u8]) -> String {
+fn decode(bytes: &[u8]) -> Cow<'_, str> {
     match std::str::from_utf8(bytes) {
-        Ok(s) => s.to_string(),
+        Ok(s) => Cow::Borrowed(s),
         Err(_) => bytes.iter().map(|&b| cp1252_char(b)).collect(),
     }
 }
@@ -51,101 +53,290 @@ fn cp1252_char(b: u8) -> char {
     }
 }
 
-/// One parsed `%R` row: column name -> raw field text (empty = absent).
-struct Row<'a> {
-    columns: &'a HashMap<String, usize>,
-    fields: &'a [String],
-    decimal_symbol: char,
-    group_symbol: char,
+/// Characters that numbers in the file are written with.
+#[derive(Clone, Copy)]
+struct Separators {
+    decimal: char,
+    group: char,
 }
 
-impl Row<'_> {
-    fn str(&self, name: &str) -> Option<&str> {
-        let idx = *self.columns.get(name)?;
-        // Field 0 of the record is the "%R" tag itself; the stored fields
-        // start at record index 1, and the column map is built the same
-        // way, so indexes line up directly.
-        let value = self.fields.get(idx)?.as_str();
-        if value.is_empty() {
-            None
-        } else {
-            Some(value)
-        }
+/// One `%R` row split into fields. Field 0 is the "%R" tag itself. A column
+/// is asked for by its index (see [`Table::column`]); an empty field is
+/// absent.
+struct Row<'r, 'a> {
+    fields: &'r [Cow<'a, str>],
+    separators: Separators,
+}
+
+impl<'a> Row<'_, 'a> {
+    fn str(&self, column: usize) -> Option<&str> {
+        let value: &str = self.fields.get(column)?;
+        (!value.is_empty()).then_some(value)
     }
 
-    fn string(&self, name: &str) -> Option<String> {
-        self.str(name).map(unescape_quotes)
+    fn string(&self, column: usize) -> Option<Cow<'a, str>> {
+        self.str(column)?;
+        Some(unescape_quotes(self.fields[column].clone()))
     }
 
-    fn i32(&self, name: &str) -> Option<i32> {
-        self.str(name)?.trim().parse().ok()
+    fn i32(&self, column: usize) -> Option<i32> {
+        self.str(column)?.trim().parse().ok()
     }
 
     /// Numeric field, honouring the file's currency separators the way
     /// XerFile's DecimalFormat reparse does.
-    fn f64(&self, name: &str) -> Option<f64> {
-        let raw = self.str(name)?.trim();
+    fn f64(&self, column: usize) -> Option<f64> {
+        let raw = self.str(column)?.trim();
+        let Separators { decimal, group } = self.separators;
+        if !raw.contains(group) && (decimal == '.' || !raw.contains(decimal)) {
+            return raw.parse().ok();
+        }
         let normalised: String = raw
             .chars()
-            .filter(|&c| c != self.group_symbol)
-            .map(|c| if c == self.decimal_symbol { '.' } else { c })
+            .filter(|&c| c != group)
+            .map(|c| if c == decimal { '.' } else { c })
             .collect();
         normalised.parse().ok()
     }
 
-    fn datetime(&self, name: &str) -> Option<MppDateTime> {
-        parse_datetime(self.str(name)?)
+    fn datetime(&self, column: usize) -> Option<MppDateTime> {
+        parse_datetime(self.str(column)?)
     }
 
-    fn flag(&self, name: &str) -> bool {
-        self.str(name) == Some("Y")
+    fn flag(&self, column: usize) -> bool {
+        self.str(column) == Some("Y")
     }
 }
 
 /// XER escapes a literal `"` as `""`, ported from XerFile.unescapeQuotes.
-fn unescape_quotes(value: &str) -> String {
+fn unescape_quotes(value: Cow<str>) -> Cow<str> {
     if value.contains("\"\"") {
-        value.replace("\"\"", "\"")
+        Cow::Owned(value.replace("\"\"", "\""))
     } else {
-        value.to_string()
+        value
     }
 }
 
-/// A table accumulated during the scan.
+/// A table found in the scan. Its rows are kept as lines and split into
+/// fields only while they are read, so the file's text is never copied as a
+/// whole.
 #[derive(Default)]
-struct Table {
-    columns: HashMap<String, usize>,
-    rows: Vec<Vec<String>>,
+struct Table<'a> {
+    /// The `%F` record, tag included.
+    header: Vec<Cow<'a, str>>,
+    rows: Vec<&'a str>,
 }
 
-fn parse(bytes: &[u8]) -> MppResult<P6Data> {
-    let text = decode(bytes);
+impl<'a> Table<'a> {
+    /// Index of the column `name` (in lower case), the last one if several
+    /// have it. `usize::MAX`, which no row has, if none does.
+    fn column(&self, name: &str) -> usize {
+        let index = self.header.iter().skip(1).rposition(|c| same_name(c, name));
+        index.map_or(usize::MAX, |i| i + 1)
+    }
 
-    let mut tables: HashMap<String, Table> = HashMap::new();
-    let mut current: Option<String> = None;
-    let mut header_currency: Option<String> = None;
+    fn for_each_row(&self, separators: Separators, mut read: impl FnMut(&Row<'_, 'a>)) {
+        let mut fields = Vec::with_capacity(self.header.len());
+        for line in &self.rows {
+            split_fields(line, &mut fields);
+            read(&Row {
+                fields: &fields,
+                separators,
+            });
+        }
+    }
+}
+
+/// Whether `name`, in any case, is `lower_case`.
+fn same_name(name: &str, lower_case: &str) -> bool {
+    if name.is_ascii() {
+        name.eq_ignore_ascii_case(lower_case)
+    } else {
+        name.to_lowercase() == lower_case
+    }
+}
+
+/// Declares the columns read from a table: a struct with the index of each,
+/// so that they are looked up once for the table and not for each row.
+macro_rules! columns {
+    ($name:ident { $($column:ident),* $(,)? }) => {
+        struct $name {
+            $($column: usize,)*
+        }
+
+        impl $name {
+            fn of(table: &Table) -> Self {
+                $name {
+                    $($column: table.column(stringify!($column)),)*
+                }
+            }
+        }
+    };
+}
+
+columns!(CurrencyColumns {
+    curr_short_name,
+    decimal_symbol,
+    digit_group_symbol,
+    curr_symbol,
+    decimal_digit_cnt,
+});
+
+columns!(ScheduleOptionColumns {
+    sched_retained_logic,
+    sched_progress_override,
+    proj_id,
+});
+
+columns!(ProjectColumns {
+    proj_id,
+    proj_short_name,
+    export_flag,
+    last_recalc_date,
+    plan_start_date,
+    scd_end_date,
+    plan_end_date,
+    critical_drtn_hr_cnt,
+    critical_path_type,
+    clndr_id,
+    name_sep_char,
+});
+
+columns!(CalendarColumns {
+    clndr_id,
+    clndr_name,
+    base_clndr_id,
+    default_flag,
+    day_hr_cnt,
+    week_hr_cnt,
+    month_hr_cnt,
+    clndr_data,
+});
+
+columns!(WbsColumns {
+    wbs_id,
+    parent_wbs_id,
+    proj_id,
+    wbs_name,
+    wbs_short_name,
+    seq_num,
+});
+
+columns!(ActivityColumns {
+    task_id,
+    proj_id,
+    wbs_id,
+    task_name,
+    task_code,
+    task_type,
+    status_code,
+    clndr_id,
+    target_drtn_hr_cnt,
+    remain_drtn_hr_cnt,
+    complete_pct_type,
+    phys_complete_pct,
+    act_start_date,
+    act_end_date,
+    suspend_date,
+    resume_date,
+    restart_date,
+    reend_date,
+    target_start_date,
+    target_end_date,
+    early_start_date,
+    early_end_date,
+    late_start_date,
+    late_end_date,
+    cstr_type,
+    cstr_date,
+    cstr_type2,
+    cstr_date2,
+    total_float_hr_cnt,
+    free_float_hr_cnt,
+    driving_path_flag,
+    act_work_qty,
+    act_equip_qty,
+    remain_work_qty,
+    remain_equip_qty,
+    target_work_qty,
+    target_equip_qty,
+});
+
+columns!(RelationColumns {
+    task_id,
+    pred_task_id,
+    task_pred_id,
+    pred_type,
+    lag_hr_cnt,
+    proj_id,
+    pred_proj_id,
+});
+
+columns!(ResourceColumns {
+    rsrc_id,
+    rsrc_name,
+    rsrc_short_name,
+    email_addr,
+    rsrc_type,
+    clndr_id,
+});
+
+columns!(RateColumns {
+    rsrc_id,
+    start_date,
+    cost_per_qty,
+    max_qty_per_hr,
+});
+
+columns!(AssignmentColumns {
+    taskrsrc_id,
+    task_id,
+    rsrc_id,
+    act_start_date,
+    act_end_date,
+    restart_date,
+    reend_date,
+    target_start_date,
+    target_end_date,
+    remain_qty,
+    act_reg_qty,
+    act_ot_qty,
+    target_cost,
+    remain_cost,
+    act_reg_cost,
+    act_ot_cost,
+    target_qty_per_hr,
+});
+
+fn parse(text: &str) -> MppResult<P6Data<'_>> {
+    // In the order of `REQUIRED_TABLES`.
+    let mut tables: [Option<Table>; REQUIRED_TABLES.len()] = Default::default();
+    let mut current: Option<usize> = None;
+    let mut header_currency: Option<Cow<str>> = None;
     let mut saw_header = false;
     let mut unread = UnreadCounts::default();
     // The label and row count of the table being skipped.
     let mut skipped_table: Option<&'static str> = None;
     let mut skipped_rows = 0;
+    let mut record = Vec::new();
 
-    for line in text.split(['\n']) {
+    for line in text.split('\n') {
         let line = line.strip_suffix('\r').unwrap_or(line);
         if line.is_empty() {
             continue;
         }
-        // Rows of a table that is not read are only counted.
-        if current.is_none() && saw_header && line.starts_with("%R\t") {
-            skipped_rows += 1;
+        // No table is open before the header.
+        if saw_header && line.starts_with("%R\t") {
+            match current {
+                Some(table) => tables[table].get_or_insert_default().rows.push(line),
+                // Rows of a table that is not read are only counted.
+                None => skipped_rows += 1,
+            }
             continue;
         }
-        let record = tokenize(line);
-        if record.is_empty() {
-            continue;
-        }
+        split_fields(line, &mut record);
 
-        match record[0].as_str() {
+        match &*record[0] {
             "ERMHDR" => {
                 saw_header = true;
                 header_currency = record.get(8).cloned();
@@ -157,26 +348,16 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
                 }
                 skipped_rows = 0;
                 skipped_table = unread_table(&name);
-                if REQUIRED_TABLES.contains(&name.as_str()) {
-                    tables.entry(name.clone()).or_default();
-                    current = Some(name);
-                } else {
-                    current = None;
-                }
+                current = REQUIRED_TABLES.iter().position(|t| *t == name);
             }
             "%F" => {
-                if let Some(table) = current.as_ref().and_then(|n| tables.get_mut(n)) {
-                    table.columns = record
-                        .iter()
-                        .enumerate()
-                        .skip(1)
-                        .map(|(i, name)| (name.to_lowercase(), i))
-                        .collect();
+                if let Some(table) = current {
+                    tables[table].get_or_insert_default().header = std::mem::take(&mut record);
                 }
             }
             "%R" => {
-                if let Some(table) = current.as_ref().and_then(|n| tables.get_mut(n)) {
-                    table.rows.push(record);
+                if let Some(table) = current {
+                    tables[table].get_or_insert_default().rows.push(line);
                 }
             }
             "%E" => break,
@@ -207,39 +388,37 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
     // header's currency, ported from XerFile.processCurrency. It supplies
     // both the project currency properties and the separators used to
     // parse every numeric field.
-    let mut decimal_symbol = '.';
-    let mut group_symbol = ',';
+    let standard = Separators {
+        decimal: '.',
+        group: ',',
+    };
+    let mut separators = standard;
     let mut currency_symbol = None;
     let mut currency_code = None;
     let mut currency_digits = None;
-    if let Some(currtype) = tables.get("currtype") {
-        for fields in &currtype.rows {
-            let row = Row {
-                columns: &currtype.columns,
-                fields,
-                decimal_symbol: '.',
-                group_symbol: ',',
+    let mut take_table = |name: &str| {
+        let index = REQUIRED_TABLES.iter().position(|t| *t == name);
+        index.and_then(|i| tables[i].take()).unwrap_or_default()
+    };
+    let currtype = take_table("currtype");
+    let c = CurrencyColumns::of(&currtype);
+    currtype.for_each_row(standard, |row| {
+        let short_name = row.string(c.curr_short_name);
+        let is_default = match (&short_name, &header_currency) {
+            (Some(s), Some(h)) => s.eq_ignore_ascii_case(h),
+            _ => false,
+        };
+        if is_default || (header_currency.is_none() && currency_code.is_none()) {
+            let symbol = |column| row.str(column).and_then(|s| s.chars().next());
+            separators = Separators {
+                decimal: symbol(c.decimal_symbol).unwrap_or(standard.decimal),
+                group: symbol(c.digit_group_symbol).unwrap_or(standard.group),
             };
-            let short_name = row.string("curr_short_name");
-            let is_default = match (&short_name, &header_currency) {
-                (Some(s), Some(h)) => s.eq_ignore_ascii_case(h),
-                _ => false,
-            };
-            if is_default || (header_currency.is_none() && currency_code.is_none()) {
-                decimal_symbol = row
-                    .str("decimal_symbol")
-                    .and_then(|s| s.chars().next())
-                    .unwrap_or('.');
-                group_symbol = row
-                    .str("digit_group_symbol")
-                    .and_then(|s| s.chars().next())
-                    .unwrap_or(',');
-                currency_symbol = row.string("curr_symbol");
-                currency_code = short_name;
-                currency_digits = row.i32("decimal_digit_cnt");
-            }
+            currency_symbol = row.string(c.curr_symbol);
+            currency_code = short_name;
+            currency_digits = row.i32(c.decimal_digit_cnt);
         }
-    }
+    });
     if currency_code.is_none() {
         currency_code = header_currency;
     }
@@ -252,102 +431,85 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
         ..P6Data::default()
     };
 
-    let for_each = |name: &str, mut f: Box<dyn FnMut(&Row) + '_>| {
-        if let Some(table) = tables.get(name) {
-            for fields in &table.rows {
-                let row = Row {
-                    columns: &table.columns,
-                    fields,
-                    decimal_symbol,
-                    group_symbol,
-                };
-                f(&row);
-            }
-        }
-    };
-
     // How out-of-sequence progress is scheduled, by project. Ported from
     // `TableProjectReader.processScheduleOptions`: retained logic, else
     // progress override, else actual dates. Oracle's XER import/export data
     // map for projects lists the same two columns in SCHEDOPTIONS.
     let mut progress_modes: HashMap<Option<i32>, ProgressMode> = HashMap::new();
-    for_each(
-        "schedoptions",
-        Box::new(|row| {
-            // Without the first column the row does not say.
-            if row.str("sched_retained_logic").is_none() {
-                return;
-            }
-            let mode = if row.flag("sched_retained_logic") {
-                ProgressMode::RetainedLogic
-            } else if row.flag("sched_progress_override") {
-                ProgressMode::ProgressOverride
-            } else {
-                ProgressMode::ActualDates
-            };
-            progress_modes.insert(row.i32("proj_id"), mode);
-        }),
-    );
+    let table = take_table("schedoptions");
+    let c = ScheduleOptionColumns::of(&table);
+    table.for_each_row(separators, |row| {
+        // Without the first column the row does not say.
+        if row.str(c.sched_retained_logic).is_none() {
+            return;
+        }
+        let mode = if row.flag(c.sched_retained_logic) {
+            ProgressMode::RetainedLogic
+        } else if row.flag(c.sched_progress_override) {
+            ProgressMode::ProgressOverride
+        } else {
+            ProgressMode::ActualDates
+        };
+        progress_modes.insert(row.i32(c.proj_id), mode);
+    });
 
-    for_each(
-        "project",
-        Box::new(|row| {
-            let proj_id = row.i32("proj_id");
-            data.projects.push(P6Project {
-                proj_id,
-                short_name: row.string("proj_short_name"),
-                name: None,
-                export_flag: row.flag("export_flag"),
-                last_recalc_date: row.datetime("last_recalc_date"),
-                plan_start_date: row.datetime("plan_start_date"),
-                scd_end_date: row.datetime("scd_end_date"),
-                // "Must Finish By" in Oracle's data map, and in MPXJ.
-                plan_end_date: row.datetime("plan_end_date"),
-                progress_mode: progress_modes.get(&proj_id).copied(),
-                baseline_id: None,
-                critical_drtn_hr_cnt: row.f64("critical_drtn_hr_cnt"),
-                // "CT_DrivPath" = longest path, "CT_TotFloat" = total float,
-                // ported from CriticalActivityTypeHelper, which spells the
-                // first one this way. Accepted in any case: no file with
-                // the longest path setting was found to check it against.
-                critical_path_type_is_longest_path: row
-                    .str("critical_path_type")
-                    .is_some_and(|t| t.trim().eq_ignore_ascii_case("CT_DrivPath")),
-                total_float_type: TotalFloatType::default(),
-                lag_calendar: LagCalendar::default(),
-                clndr_id: row.i32("clndr_id"),
-                wbs_code_separator: row.string("name_sep_char"),
-                guid: None,
-            });
-        }),
-    );
+    let table = take_table("project");
+    let c = ProjectColumns::of(&table);
+    table.for_each_row(separators, |row| {
+        let proj_id = row.i32(c.proj_id);
+        data.projects.push(P6Project {
+            proj_id,
+            short_name: row.string(c.proj_short_name),
+            name: None,
+            export_flag: row.flag(c.export_flag),
+            last_recalc_date: row.datetime(c.last_recalc_date),
+            plan_start_date: row.datetime(c.plan_start_date),
+            scd_end_date: row.datetime(c.scd_end_date),
+            // "Must Finish By" in Oracle's data map, and in MPXJ.
+            plan_end_date: row.datetime(c.plan_end_date),
+            progress_mode: progress_modes.get(&proj_id).copied(),
+            baseline_id: None,
+            critical_drtn_hr_cnt: row.f64(c.critical_drtn_hr_cnt),
+            // "CT_DrivPath" = longest path, "CT_TotFloat" = total float,
+            // ported from CriticalActivityTypeHelper, which spells the
+            // first one this way. Accepted in any case: no file with
+            // the longest path setting was found to check it against.
+            critical_path_type_is_longest_path: row
+                .str(c.critical_path_type)
+                .is_some_and(|t| t.trim().eq_ignore_ascii_case("CT_DrivPath")),
+            total_float_type: TotalFloatType::default(),
+            lag_calendar: LagCalendar::default(),
+            clndr_id: row.i32(c.clndr_id),
+            wbs_code_separator: row.string(c.name_sep_char),
+            guid: None,
+        });
+    });
 
     // Calendar data nested past the depth limit fails the whole read.
     let mut too_deep = false;
-    for_each(
-        "calendar",
-        Box::new(|row| {
-            let Some(clndr_id) = row.i32("clndr_id") else {
-                return;
-            };
-            let mut calendar = P6Calendar {
-                clndr_id,
-                name: row.string("clndr_name"),
-                base_clndr_id: row.i32("base_clndr_id"),
-                is_default: row.flag("default_flag"),
-                day_hr_cnt: row.f64("day_hr_cnt"),
-                week_hr_cnt: row.f64("week_hr_cnt"),
-                month_hr_cnt: row.f64("month_hr_cnt"),
-                ..P6Calendar::default()
-            };
-            if let Some(clndr_data) = row.str("clndr_data") {
-                if apply_calendar_data(&mut calendar, clndr_data).is_err() {
-                    too_deep = true;
-                }
+    let table = take_table("calendar");
+    let c = CalendarColumns::of(&table);
+    table.for_each_row(separators, |row| {
+        let Some(clndr_id) = row.i32(c.clndr_id) else {
+            return;
+        };
+        let mut calendar = P6Calendar {
+            clndr_id,
+            name: row.string(c.clndr_name),
+            base_clndr_id: row.i32(c.base_clndr_id),
+            is_default: row.flag(c.default_flag),
+            day_hr_cnt: row.f64(c.day_hr_cnt),
+            week_hr_cnt: row.f64(c.week_hr_cnt),
+            month_hr_cnt: row.f64(c.month_hr_cnt),
+            ..P6Calendar::default()
+        };
+        if let Some(clndr_data) = row.str(c.clndr_data) {
+            if apply_calendar_data(&mut calendar, clndr_data).is_err() {
+                too_deep = true;
             }
-            data.calendars.push(calendar);
-        }),
-    );
+        }
+        data.calendars.push(calendar);
+    });
     if too_deep {
         return Err(MppError::NestingTooDeep {
             context: "XER calendar data",
@@ -355,118 +517,116 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
         });
     }
 
-    for_each(
-        "projwbs",
-        Box::new(|row| {
-            let Some(wbs_id) = row.i32("wbs_id") else {
-                return;
-            };
-            data.wbs.push(P6Wbs {
-                wbs_id,
-                parent_wbs_id: row.i32("parent_wbs_id"),
-                proj_id: row.i32("proj_id"),
-                name: row.string("wbs_name"),
-                short_name: row.string("wbs_short_name"),
-                seq_num: row.i32("seq_num"),
-            });
-        }),
-    );
+    let table = take_table("projwbs");
+    let c = WbsColumns::of(&table);
+    table.for_each_row(separators, |row| {
+        let Some(wbs_id) = row.i32(c.wbs_id) else {
+            return;
+        };
+        data.wbs.push(P6Wbs {
+            wbs_id,
+            parent_wbs_id: row.i32(c.parent_wbs_id),
+            proj_id: row.i32(c.proj_id),
+            name: row.string(c.wbs_name),
+            short_name: row.string(c.wbs_short_name),
+            seq_num: row.i32(c.seq_num),
+        });
+    });
 
-    for_each(
-        "task",
-        Box::new(|row| {
-            let Some(task_id) = row.i32("task_id") else {
-                return;
-            };
-            data.activities.push(P6Activity {
-                task_id,
-                proj_id: row.i32("proj_id"),
-                wbs_id: row.i32("wbs_id"),
-                name: row.string("task_name"),
-                task_code: row.string("task_code"),
-                task_type: row.string("task_type"),
-                status_code: row.string("status_code"),
-                clndr_id: row.i32("clndr_id"),
-                target_drtn_hr_cnt: row.f64("target_drtn_hr_cnt"),
-                remain_drtn_hr_cnt: row.f64("remain_drtn_hr_cnt"),
-                at_completion_drtn_hr_cnt: None,
-                actual_drtn_hr_cnt: None,
-                duration_pct_complete: None,
-                complete_pct_type: row.string("complete_pct_type"),
-                phys_complete_pct: row.f64("phys_complete_pct"),
-                units_pct_complete: None,
-                pct_complete: None,
-                act_start_date: row.datetime("act_start_date"),
-                act_end_date: row.datetime("act_end_date"),
-                suspend_date: row.datetime("suspend_date"),
-                resume_date: row.datetime("resume_date"),
-                restart_date: row.datetime("restart_date"),
-                reend_date: row.datetime("reend_date"),
-                target_start_date: row.datetime("target_start_date"),
-                target_end_date: row.datetime("target_end_date"),
-                early_start_date: row.datetime("early_start_date"),
-                early_end_date: row.datetime("early_end_date"),
-                late_start_date: row.datetime("late_start_date"),
-                late_end_date: row.datetime("late_end_date"),
-                start_date: None,
-                finish_date: None,
-                expect_end_date: None,
-                cstr_type: row.string("cstr_type"),
-                cstr_date: row.datetime("cstr_date"),
-                cstr_type2: row.string("cstr_type2"),
-                cstr_date2: row.datetime("cstr_date2"),
-                total_float_hr_cnt: row.f64("total_float_hr_cnt"),
-                free_float_hr_cnt: row.f64("free_float_hr_cnt"),
-                calculated_float: None,
-                driving_path: row.flag("driving_path_flag"),
-                act_work_qty: row.f64("act_work_qty"),
-                act_equip_qty: row.f64("act_equip_qty"),
-                remain_work_qty: row.f64("remain_work_qty"),
-                remain_equip_qty: row.f64("remain_equip_qty"),
-                target_work_qty: row.f64("target_work_qty"),
-                target_equip_qty: row.f64("target_equip_qty"),
-            });
-        }),
-    );
+    let table = take_table("task");
+    let c = ActivityColumns::of(&table);
+    table.for_each_row(separators, |row| {
+        let Some(task_id) = row.i32(c.task_id) else {
+            return;
+        };
+        data.activities.push(P6Activity {
+            task_id,
+            proj_id: row.i32(c.proj_id),
+            wbs_id: row.i32(c.wbs_id),
+            name: row.string(c.task_name),
+            task_code: row.string(c.task_code),
+            activity_type: activity_type_from_xer(row.str(c.task_type)),
+            completed: row.str(c.status_code) == Some("TK_Complete"),
+            clndr_id: row.i32(c.clndr_id),
+            target_drtn_hr_cnt: row.f64(c.target_drtn_hr_cnt),
+            remain_drtn_hr_cnt: row.f64(c.remain_drtn_hr_cnt),
+            at_completion_drtn_hr_cnt: None,
+            actual_drtn_hr_cnt: None,
+            duration_pct_complete: None,
+            percent_complete_type: percent_complete_type_from_xer(row.str(c.complete_pct_type)),
+            phys_complete_pct: row.f64(c.phys_complete_pct),
+            units_pct_complete: None,
+            pct_complete: None,
+            act_start_date: row.datetime(c.act_start_date),
+            act_end_date: row.datetime(c.act_end_date),
+            suspend_date: row.datetime(c.suspend_date),
+            resume_date: row.datetime(c.resume_date),
+            restart_date: row.datetime(c.restart_date),
+            reend_date: row.datetime(c.reend_date),
+            target_start_date: row.datetime(c.target_start_date),
+            target_end_date: row.datetime(c.target_end_date),
+            early_start_date: row.datetime(c.early_start_date),
+            early_end_date: row.datetime(c.early_end_date),
+            late_start_date: row.datetime(c.late_start_date),
+            late_end_date: row.datetime(c.late_end_date),
+            start_date: None,
+            finish_date: None,
+            expect_end_date: None,
+            cstr_type: constraint_type_from_xer(row.str(c.cstr_type)),
+            cstr_date: row.datetime(c.cstr_date),
+            cstr_type2: row
+                .str(c.cstr_type2)
+                .map(|code| constraint_type_from_xer(Some(code))),
+            cstr_date2: row.datetime(c.cstr_date2),
+            total_float_hr_cnt: row.f64(c.total_float_hr_cnt),
+            free_float_hr_cnt: row.f64(c.free_float_hr_cnt),
+            calculated_float: None,
+            driving_path: row.flag(c.driving_path_flag),
+            act_work_qty: row.f64(c.act_work_qty),
+            act_equip_qty: row.f64(c.act_equip_qty),
+            remain_work_qty: row.f64(c.remain_work_qty),
+            remain_equip_qty: row.f64(c.remain_equip_qty),
+            target_work_qty: row.f64(c.target_work_qty),
+            target_equip_qty: row.f64(c.target_equip_qty),
+        });
+    });
 
-    for_each(
-        "taskpred",
-        Box::new(|row| {
-            let (Some(task_id), Some(pred_task_id)) = (row.i32("task_id"), row.i32("pred_task_id"))
-            else {
-                return;
-            };
-            data.relations.push(P6Relation {
-                task_pred_id: row.i32("task_pred_id"),
-                task_id,
-                pred_task_id,
-                pred_type: row.string("pred_type"),
-                lag_hr_cnt: row.f64("lag_hr_cnt"),
-                proj_id: row.i32("proj_id"),
-                pred_proj_id: row.i32("pred_proj_id"),
-                names: None,
-            });
-        }),
-    );
+    let table = take_table("taskpred");
+    let c = RelationColumns::of(&table);
+    table.for_each_row(separators, |row| {
+        let (Some(task_id), Some(pred_task_id)) = (row.i32(c.task_id), row.i32(c.pred_task_id))
+        else {
+            return;
+        };
+        data.relations.push(P6Relation {
+            task_pred_id: row.i32(c.task_pred_id),
+            task_id,
+            pred_task_id,
+            relation_type: relation_type_from_xer(row.str(c.pred_type)),
+            lag_hr_cnt: row.f64(c.lag_hr_cnt),
+            proj_id: row.i32(c.proj_id),
+            pred_proj_id: row.i32(c.pred_proj_id),
+            names: None,
+        });
+    });
 
-    for_each(
-        "rsrc",
-        Box::new(|row| {
-            let Some(rsrc_id) = row.i32("rsrc_id") else {
-                return;
-            };
-            data.resources.push(P6Resource {
-                rsrc_id,
-                name: row.string("rsrc_name"),
-                short_name: row.string("rsrc_short_name"),
-                email_addr: row.string("email_addr"),
-                rsrc_type: row.string("rsrc_type"),
-                clndr_id: row.i32("clndr_id"),
-                cost_per_qty: None,
-                max_qty_per_hr: None,
-            });
-        }),
-    );
+    let table = take_table("rsrc");
+    let c = ResourceColumns::of(&table);
+    table.for_each_row(separators, |row| {
+        let Some(rsrc_id) = row.i32(c.rsrc_id) else {
+            return;
+        };
+        data.resources.push(P6Resource {
+            rsrc_id,
+            name: row.string(c.rsrc_name),
+            short_name: row.string(c.rsrc_short_name),
+            email_addr: row.string(c.email_addr),
+            resource_type: resource_type_from_xer(row.str(c.rsrc_type)),
+            clndr_id: row.i32(c.clndr_id),
+            cost_per_qty: None,
+            max_qty_per_hr: None,
+        });
+    });
 
     // Rate tables: P6 defines entries by start date; the entry with the
     // latest start date carries the resource's current rate and max units
@@ -481,20 +641,19 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
     // depends on how the period IDs hash), because P6 keeps a
     // separate rate per shift period and no single value is right for them.
     // `pmxml.rs` applies the same rule.
-    let mut latest_rate = LatestRates::new();
-    for_each(
-        "rsrcrate",
-        Box::new(|row| {
-            let Some(rsrc_id) = row.i32("rsrc_id") else {
-                return;
-            };
-            let start = row.datetime("start_date");
-            let entry = latest_rate.entry(rsrc_id).or_insert((None, None, None));
-            if entry.0.is_none() || start >= entry.0 {
-                *entry = (start, row.f64("cost_per_qty"), row.f64("max_qty_per_hr"));
-            }
-        }),
-    );
+    let mut latest_rate = LatestRates::default();
+    let table = take_table("rsrcrate");
+    let c = RateColumns::of(&table);
+    table.for_each_row(separators, |row| {
+        let Some(rsrc_id) = row.i32(c.rsrc_id) else {
+            return;
+        };
+        let start = row.datetime(c.start_date);
+        let entry = latest_rate.entry(rsrc_id).or_insert((None, None, None));
+        if entry.0.is_none() || start >= entry.0 {
+            *entry = (start, row.f64(c.cost_per_qty), row.f64(c.max_qty_per_hr));
+        }
+    });
     for resource in &mut data.resources {
         if let Some((_, rate, max_units)) = latest_rate.get(&resource.rsrc_id) {
             resource.cost_per_qty = *rate;
@@ -502,34 +661,33 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
         }
     }
 
-    for_each(
-        "taskrsrc",
-        Box::new(|row| {
-            let (Some(taskrsrc_id), Some(task_id)) = (row.i32("taskrsrc_id"), row.i32("task_id"))
-            else {
-                return;
-            };
-            data.assignments.push(P6Assignment {
-                taskrsrc_id,
-                task_id,
-                rsrc_id: row.i32("rsrc_id"),
-                act_start_date: row.datetime("act_start_date"),
-                act_end_date: row.datetime("act_end_date"),
-                restart_date: row.datetime("restart_date"),
-                reend_date: row.datetime("reend_date"),
-                target_start_date: row.datetime("target_start_date"),
-                target_end_date: row.datetime("target_end_date"),
-                remain_qty: row.f64("remain_qty"),
-                act_reg_qty: row.f64("act_reg_qty"),
-                act_ot_qty: row.f64("act_ot_qty"),
-                target_cost: row.f64("target_cost"),
-                remain_cost: row.f64("remain_cost"),
-                act_reg_cost: row.f64("act_reg_cost"),
-                act_ot_cost: row.f64("act_ot_cost"),
-                target_qty_per_hr: row.f64("target_qty_per_hr"),
-            });
-        }),
-    );
+    let table = take_table("taskrsrc");
+    let c = AssignmentColumns::of(&table);
+    table.for_each_row(separators, |row| {
+        let (Some(taskrsrc_id), Some(task_id)) = (row.i32(c.taskrsrc_id), row.i32(c.task_id))
+        else {
+            return;
+        };
+        data.assignments.push(P6Assignment {
+            taskrsrc_id,
+            task_id,
+            rsrc_id: row.i32(c.rsrc_id),
+            act_start_date: row.datetime(c.act_start_date),
+            act_end_date: row.datetime(c.act_end_date),
+            restart_date: row.datetime(c.restart_date),
+            reend_date: row.datetime(c.reend_date),
+            target_start_date: row.datetime(c.target_start_date),
+            target_end_date: row.datetime(c.target_end_date),
+            remain_qty: row.f64(c.remain_qty),
+            act_reg_qty: row.f64(c.act_reg_qty),
+            act_ot_qty: row.f64(c.act_ot_qty),
+            target_cost: row.f64(c.target_cost),
+            remain_cost: row.f64(c.remain_cost),
+            act_reg_cost: row.f64(c.act_reg_cost),
+            act_ot_cost: row.f64(c.act_ot_cost),
+            target_qty_per_hr: row.f64(c.target_qty_per_hr),
+        });
+    });
 
     Ok(data)
 }
@@ -572,40 +730,49 @@ const REQUIRED_TABLES: &[&str] = &[
     "schedoptions",
 ];
 
-/// Split one line into fields on tabs, honouring XER's quoting rules,
+/// Split one line into `fields` on tabs, honouring XER's quoting rules,
 /// ported from org.mpxj.common.Tokenizer: a `"` opens a quoted section
 /// only at the start of a field; inside it `""` is a literal quote and a
 /// tab does not split.
-fn tokenize(line: &str) -> Vec<String> {
-    let mut fields = Vec::new();
-    let mut buffer = String::new();
-    let mut quoted = false;
-    let mut chars = line.chars().peekable();
+fn split_fields<'a>(line: &'a str, fields: &mut Vec<Cow<'a, str>>) {
+    fields.clear();
+    let mut rest = Some(line);
+    while let Some(text) = rest {
+        let field;
+        (field, rest) = if text.starts_with('"') {
+            quoted_field(text)
+        } else {
+            match text.bytes().position(|b| b == b'\t') {
+                Some(tab) => (Cow::Borrowed(&text[..tab]), Some(&text[tab + 1..])),
+                None => (Cow::Borrowed(text), None),
+            }
+        };
+        fields.push(field);
+    }
+}
 
-    while let Some(c) = chars.next() {
+/// Split the field at the start of `text`, which begins with a `"`, from
+/// what follows the next tab, if there is one.
+fn quoted_field(text: &str) -> (Cow<'_, str>, Option<&str>) {
+    let mut field = String::new();
+    let mut quoted = false;
+    let mut chars = text.char_indices().peekable();
+
+    while let Some((index, c)) = chars.next() {
         match c {
-            '"' => {
-                if !quoted && buffer.is_empty() {
-                    quoted = true;
-                } else if quoted {
-                    if chars.peek() == Some(&'"') {
-                        chars.next();
-                        buffer.push('"');
-                    } else {
-                        quoted = false;
-                    }
+            '"' if quoted => {
+                if chars.next_if(|&(_, next)| next == '"').is_some() {
+                    field.push('"');
                 } else {
-                    buffer.push('"');
+                    quoted = false;
                 }
             }
-            '\t' if !quoted => {
-                fields.push(std::mem::take(&mut buffer));
-            }
-            _ => buffer.push(c),
+            '"' if field.is_empty() => quoted = true,
+            '\t' if !quoted => return (Cow::Owned(field), Some(&text[index + 1..])),
+            _ => field.push(c),
         }
     }
-    fields.push(buffer);
-    fields
+    (Cow::Owned(field), None)
 }
 
 /// Decode a `clndr_data` structured-text blob into the calendar's day and
@@ -875,7 +1042,11 @@ mod tests {
 
     #[test]
     fn quoted_fields_with_tabs_and_escaped_quotes() {
-        let fields = tokenize("%R\t1\t\"has\ttab\"\t\"say \"\"hi\"\"\"\tplain");
+        let mut fields = Vec::new();
+        split_fields(
+            "%R\t1\t\"has\ttab\"\t\"say \"\"hi\"\"\"\tplain",
+            &mut fields,
+        );
         assert_eq!(fields[2], "has\ttab");
         assert_eq!(fields[3], "say \"hi\"");
         assert_eq!(fields[4], "plain");

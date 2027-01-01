@@ -25,7 +25,7 @@
 //! rather than for any real MPP14 file.
 
 use crate::container::props::Props;
-use crate::util::{get_int, get_short};
+use crate::util::{get_int, get_short, IdFilter};
 
 #[derive(Clone, Copy, Debug)]
 enum FieldLoc {
@@ -95,6 +95,7 @@ impl FieldMap {
     /// decoded, since `block_index` depends on the ones before it.
     fn parse(data: &[u8], wanted: &[i32]) -> Vec<(i32, FieldLoc)> {
         let mut entries = Vec::with_capacity(wanted.len());
+        let filter = IdFilter::<32>::new(wanted.iter().copied());
         let mut last_offset: i32 = 0;
         let mut block_index: usize = 0;
 
@@ -136,7 +137,7 @@ impl FieldMap {
             };
 
             if let Some(loc) = loc {
-                if wanted.binary_search(&legacy_id).is_ok() {
+                if filter.may_contain(legacy_id) && wanted.binary_search(&legacy_id).is_ok() {
                     entries.push((legacy_id, loc));
                 }
             }

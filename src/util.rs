@@ -260,6 +260,63 @@ impl serde::Serialize for MppDateTime {
 /// Epoch used by every date/time field in an MPP file: 1983-12-31.
 pub const EPOCH_DATE: MppDate = MppDate::new(1983, 12, 31);
 
+/// The date `days` after [`EPOCH_DATE`]: [`MppDate::plus_days`] for the
+/// dates an MPP file can hold, which run to 2163. It is Howard Hinnant's
+/// `civil_from_days` again, in 32 bits and counting from 1600-03-01, so that
+/// everything is in one 400 year cycle plus 163 years.
+fn days_after_epoch(days: u16) -> MppDate {
+    /// Days from 1600-03-01 to the epoch.
+    const EPOCH: u32 = 140_192;
+    /// Days in 400 years.
+    const CYCLE: u32 = 146_097;
+    let (day_of_cycle, first_year) = match EPOCH + u32::from(days) {
+        day @ 0..CYCLE => (day, 1600),
+        day => (day - CYCLE, 2000),
+    };
+    let year =
+        (day_of_cycle - day_of_cycle / 1460 + day_of_cycle / 36_524 - day_of_cycle / 146_096) / 365;
+    let day_of_year = day_of_cycle - (365 * year + year / 4 - year / 100);
+    // Months are counted from March, so that the leap day is the last one.
+    let month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month + 2) / 5 + 1;
+    let (month, next_year) = if month < 10 {
+        (month + 3, 0)
+    } else {
+        (month - 9, 1)
+    };
+    MppDate::new(
+        first_year + (year + next_year) as i32,
+        month as u8,
+        day as u8,
+    )
+}
+
+/// Says for certain that an ID is not in a set, or that it may be: one bit
+/// for the IDs that leave the same remainder. A quick test before a search
+/// that mostly finds nothing.
+pub(crate) struct IdFilter<const WORDS: usize>([u64; WORDS]);
+
+impl<const WORDS: usize> IdFilter<WORDS> {
+    pub(crate) fn new(ids: impl Iterator<Item = i32>) -> Self {
+        let mut words = [0; WORDS];
+        for id in ids {
+            let (word, bit) = Self::place(id);
+            words[word] |= bit;
+        }
+        IdFilter(words)
+    }
+
+    pub(crate) fn may_contain(&self, id: i32) -> bool {
+        let (word, bit) = Self::place(id);
+        self.0[word] & bit != 0
+    }
+
+    fn place(id: i32) -> (usize, u64) {
+        let id = id as u32;
+        ((id / 64) as usize % WORDS, 1 << (id % 64))
+    }
+}
+
 /// Sort `items` by `key` and keep one item per key: the first one in the
 /// original order. Equivalent to building a map with `entry().or_insert`.
 pub(crate) fn sort_dedup_keep_first<T, K: Ord>(items: &mut Vec<T>, key: impl Fn(&T) -> K) {
@@ -330,12 +387,8 @@ pub fn get_guid(data: &[u8], offset: usize) -> Option<[u8; 16]> {
 /// Ported from `MPPUtility.getDate`. Stored as a count of days since
 /// [`EPOCH_DATE`]; 65535 means "not available".
 pub fn get_date(data: &[u8], offset: usize) -> Option<MppDate> {
-    let days = get_short(data, offset) as i64 & 0xFFFF;
-    if days == 65535 {
-        None
-    } else {
-        Some(EPOCH_DATE.plus_days(days))
-    }
+    let days = get_short(data, offset) as u16;
+    (days != u16::MAX).then(|| days_after_epoch(days))
 }
 
 /// Ported from `MPPUtility.getTime`. Stored as tenths of a minute since
@@ -361,15 +414,23 @@ pub fn get_duration_millis(data: &[u8], offset: usize) -> i64 {
 /// epoch and a non-zero seconds component are treated as "not available",
 /// matching MPXJ's heuristic for distinguishing real dates from `NA`.
 pub fn get_timestamp(data: &[u8], offset: usize) -> Option<MppDateTime> {
-    let days = get_short(data, offset.checked_add(2)?) as i64 & 0xFFFF;
-    if days <= 1 || days == 65535 {
+    let days = get_short(data, offset.checked_add(2)?) as u16;
+    if days <= 1 || days == u16::MAX {
         return None;
     }
-    let mut time = get_short(data, offset) as i64 & 0xFFFF;
-    if time == 65535 {
+    let mut time = u32::from(get_short(data, offset) as u16);
+    if time == u32::from(u16::MAX) {
         time = 0;
     }
-    let result = MppDateTime::plus_days_and_seconds(EPOCH_DATE, days, time * 6);
+    let seconds = time * 6;
+    let result = if seconds < 86_400 {
+        MppDateTime {
+            date: days_after_epoch(days),
+            seconds_since_midnight: seconds,
+        }
+    } else {
+        MppDateTime::plus_days_and_seconds(EPOCH_DATE, days.into(), seconds.into())
+    };
     if days < 100 && result.second() != 0 {
         None
     } else {
@@ -690,6 +751,22 @@ pub fn duration_as_std(raw_tenths_of_minute: i64) -> StdDuration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_mpp_date_matches_plus_days() {
+        for days in 0..=u16::MAX {
+            let expected = EPOCH_DATE.plus_days(days.into());
+            assert_eq!(days_after_epoch(days), expected, "{days}");
+        }
+    }
+
+    #[test]
+    fn an_id_filter_never_denies_an_id_it_was_given() {
+        let ids = [0, 1, 63, 64, 1_000, 65_535, -1, i32::MIN, i32::MAX];
+        let filter = IdFilter::<4>::new(ids.into_iter());
+        assert!(ids.iter().all(|&id| filter.may_contain(id)));
+        assert!(!filter.may_contain(2));
+    }
 
     #[test]
     fn epoch_plus_zero_is_epoch() {

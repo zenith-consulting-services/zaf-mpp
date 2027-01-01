@@ -43,7 +43,7 @@ fn is_leap_year(year: i32) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
 
-fn days_in_month(year: i32, month: u8) -> i64 {
+pub(crate) fn days_in_month(year: i32, month: u8) -> i64 {
     if month == 2 && is_leap_year(year) {
         29
     } else {
@@ -55,6 +55,11 @@ impl MppDate {
     /// Construct a date directly from its components, with no validation.
     pub const fn new(year: i32, month: u8, day: u8) -> Self {
         MppDate { year, month, day }
+    }
+
+    /// Day of the week, Sunday = 0. 1970-01-01 was a Thursday.
+    pub(crate) fn weekday(self) -> i64 {
+        (days_from_civil(self.year, self.month, self.day) + 4).rem_euclid(7)
     }
 
     /// Add (or subtract, if negative) a number of days.

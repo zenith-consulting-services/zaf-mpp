@@ -43,6 +43,7 @@ use crate::model::{
     ProjectProperties, Relation, RelationType, Resource, ResourceType, Task, TaskMode, TimeRange,
 };
 use crate::reader::depth::{charge_wbs_text, MAX_OUTLINE_DEPTH};
+use crate::reader::recurrence::{expand, Recurrence, MAX_RECURRING_DAYS};
 use crate::util::{
     duration_from_raw, get_date, get_double, get_duration_millis, get_duration_time_units,
     get_guid, get_int, get_short, get_time_seconds, get_timestamp, get_unicode_string, MppDuration,
@@ -97,9 +98,14 @@ pub fn read(
     let properties = read_properties(&project_props, application_version);
 
     let mut resource_calendar_map: BTreeMap<i32, i32> = BTreeMap::new();
-    let calendars = read_calendars(container, &project_props, &mut resource_calendar_map)?;
-
     let app_version = application_version.unwrap_or(14);
+    let calendars = read_calendars(
+        container,
+        &project_props,
+        app_version,
+        &mut resource_calendar_map,
+    )?;
+
     let mut tasks = read_tasks(
         container,
         &project_props,
@@ -163,9 +169,37 @@ fn read_properties(props: &Props, application_version: Option<u32>) -> ProjectPr
 // / MPP14CalendarFactory.
 // ---------------------------------------------------------------------
 
+/// Where a calendar record keeps its three IDs.
+struct CalendarOffsets {
+    calendar: usize,
+    base: usize,
+    resource: usize,
+}
+
+/// Ported from `MPP14CalendarFactory`: Project 2013 and later write the
+/// base calendar, then the resource, then the calendar itself. Project 2010
+/// writes the calendar first. The mpp-reader crate (src/formats/mpp/
+/// calendar.rs, version 0.2.0) has the same two orders.
+fn calendar_offsets(application_version: u32) -> CalendarOffsets {
+    if application_version > 14 {
+        CalendarOffsets {
+            calendar: 8,
+            base: 0,
+            resource: 4,
+        }
+    } else {
+        CalendarOffsets {
+            calendar: 0,
+            base: 4,
+            resource: 8,
+        }
+    }
+}
+
 fn read_calendars(
     container: &mut SliceContainer<'_>,
     project_props: &Props,
+    application_version: u32,
     resource_calendar_map: &mut BTreeMap<i32, i32>,
 ) -> MppResult<Vec<Calendar>> {
     let dir = format!("{PROJECT_DIR}/TBkndCal");
@@ -193,6 +227,9 @@ fn read_calendars(
     let mut seen: BTreeMap<i32, usize> = BTreeMap::new();
     let mut base_links: Vec<(usize, i32)> = Vec::new();
 
+    let offsets = calendar_offsets(application_version);
+    let mut recurring_days = MAX_RECURRING_DAYS;
+
     let items = fixed_data.item_count();
     for loop_idx in 0..items {
         let Some(record) = fixed_data.byte_array(loop_idx) else {
@@ -204,9 +241,9 @@ fn read_calendars(
 
         let mut offset = 0usize;
         while offset + 12 <= record.len() {
-            let calendar_id = get_int(record, offset);
-            let base_calendar_id = get_int(record, offset + 4);
-            let resource_id = get_int(record, offset + 8);
+            let calendar_id = get_int(record, offset + offsets.calendar);
+            let base_calendar_id = get_int(record, offset + offsets.base);
+            let resource_id = get_int(record, offset + offsets.resource);
 
             if calendar_id > 0 && !seen.contains_key(&calendar_id) {
                 let calendar_data = var_data.byte_array(calendar_id, CALENDAR_DATA_TYPE);
@@ -219,9 +256,12 @@ fn read_calendars(
                     (None, Some(default_days)) => default_days.clone(),
                     (None, None) => vec![None; 7],
                 };
-                let exceptions = calendar_data
-                    .map(parse_calendar_exceptions)
-                    .unwrap_or_default();
+                let exceptions = expand(
+                    calendar_data
+                        .map(parse_calendar_exceptions)
+                        .unwrap_or_default(),
+                    &mut recurring_days,
+                )?;
 
                 let index = calendars.len();
                 calendars.push(Calendar {
@@ -241,10 +281,16 @@ fn read_calendars(
                     base_links.push((index, base_calendar_id));
                 }
 
+                // A base calendar should not name a resource, but some do:
+                // it counts only if the resource has no calendar yet.
                 if resource_id > 0 {
-                    resource_calendar_map
-                        .entry(resource_id)
-                        .or_insert(calendar_id);
+                    if is_base {
+                        resource_calendar_map
+                            .entry(resource_id)
+                            .or_insert(calendar_id);
+                    } else {
+                        resource_calendar_map.insert(resource_id, calendar_id);
+                    }
                 }
             }
 
@@ -313,10 +359,9 @@ fn parse_calendar_day_hours(data: &[u8]) -> Vec<Option<DayHours>> {
 }
 
 /// Ported from `AbstractCalendarAndExceptionFactory.processCalendarExceptions`.
-/// Recurring exception details (`readRecurringData`) are not decoded: each
-/// exception is recorded as a plain date range, which is sufficient to
-/// normalise working time for the affected days.
-fn parse_calendar_exceptions(data: &[u8]) -> Vec<CalendarException> {
+/// An exception that repeats comes with how it does; its dates are then the
+/// first and last of the repeat (see `reader::recurrence`).
+fn parse_calendar_exceptions(data: &[u8]) -> Vec<(CalendarException, Option<Recurrence>)> {
     let mut exceptions = Vec::new();
     if data.len() <= 420 {
         return exceptions;
@@ -357,6 +402,7 @@ fn parse_calendar_exceptions(data: &[u8]) -> Vec<CalendarException> {
             ranges,
             name: None,
         };
+        let recurrence = Recurrence::read(data, offset);
 
         // As in MPXJ commit b7ae1a2de: a negative name length makes no
         // sense, so keep this exception without a name and stop reading.
@@ -364,7 +410,7 @@ fn parse_calendar_exceptions(data: &[u8]) -> Vec<CalendarException> {
         // exception use checked arithmetic so that no length can overflow;
         // a length that runs past the data ends the loop as before.
         let Ok(raw_name_len) = usize::try_from(get_int(data, offset + 88)) else {
-            exceptions.push(exception);
+            exceptions.push((exception, recurrence));
             break;
         };
         let name_len = raw_name_len.checked_next_multiple_of(4);
@@ -375,7 +421,7 @@ fn parse_calendar_exceptions(data: &[u8]) -> Vec<CalendarException> {
             let end = start.saturating_add(raw_name_len).min(data.len());
             exception.name = Some(get_unicode_string(&data[..end], start));
         }
-        exceptions.push(exception);
+        exceptions.push((exception, recurrence));
 
         match name_len.and_then(|len| offset.checked_add(92)?.checked_add(len)) {
             Some(next) => offset = next,
@@ -432,6 +478,12 @@ mod calendar_exception_tests {
         data
     }
 
+    fn exceptions_of(data: &[u8]) -> Vec<CalendarException> {
+        let read = parse_calendar_exceptions(data);
+        assert!(read.iter().all(|(_, recurrence)| recurrence.is_none()));
+        read.into_iter().map(|(exception, _)| exception).collect()
+    }
+
     fn names(exceptions: &[CalendarException]) -> Vec<Option<&str>> {
         exceptions.iter().map(|e| e.name.as_deref()).collect()
     }
@@ -443,7 +495,7 @@ mod calendar_exception_tests {
             exception(101, 600, 0, "", 0),
             exception(102, 600, 4, "X", 4),
         ]);
-        let exceptions = parse_calendar_exceptions(&data);
+        let exceptions = exceptions_of(&data);
         assert_eq!(names(&exceptions), [Some("Hol"), None, Some("X")]);
         assert_eq!(exceptions[2].from_date, get_date(&data, 424 + 92 + 8 + 92));
     }
@@ -454,7 +506,7 @@ mod calendar_exception_tests {
             exception(100, 600, -4, "Hol", 8),
             exception(101, 600, 4, "X", 4),
         ]);
-        let exceptions = parse_calendar_exceptions(&data);
+        let exceptions = exceptions_of(&data);
         assert_eq!(exceptions.len(), 1);
         assert_eq!(exceptions[0].name, None);
         assert_eq!(exceptions[0].from_date, get_date(&data, 424));
@@ -468,7 +520,7 @@ mod calendar_exception_tests {
             exception(100, 600, i32::MIN, "", 0),
             exception(101, 600, 0, "", 0),
         ]);
-        assert_eq!(names(&parse_calendar_exceptions(&data)), [None]);
+        assert_eq!(names(&exceptions_of(&data)), [None]);
     }
 
     #[test]
@@ -480,7 +532,7 @@ mod calendar_exception_tests {
             ]);
             // The name is read; the next exception would start past the
             // end of the data, so reading stops there.
-            assert_eq!(names(&parse_calendar_exceptions(&data)), [Some("Hol")]);
+            assert_eq!(names(&exceptions_of(&data)), [Some("Hol")]);
         }
     }
 
@@ -492,7 +544,7 @@ mod calendar_exception_tests {
             exception(100, 600, 96, "Hol", 8),
             exception(101, 600, 0, "", 0),
         ]);
-        assert_eq!(names(&parse_calendar_exceptions(&data)), [Some("Hol")]);
+        assert_eq!(names(&exceptions_of(&data)), [Some("Hol")]);
     }
 
     #[test]
@@ -504,7 +556,7 @@ mod calendar_exception_tests {
             exception(102, 600, 5, "BC", 8),
             exception(103, 600, 0, "", 0),
         ]);
-        let exceptions = parse_calendar_exceptions(&data);
+        let exceptions = exceptions_of(&data);
         assert_eq!(names(&exceptions), [Some(""), Some("A"), Some("BC"), None]);
         assert_eq!(
             exceptions[3].from_date,
@@ -516,7 +568,7 @@ mod calendar_exception_tests {
     fn negative_duration_does_not_overflow() {
         // Exception periods.
         let data = calendar(&[exception(100, -600, 0, "", 0)]);
-        let exceptions = parse_calendar_exceptions(&data);
+        let exceptions = exceptions_of(&data);
         assert_eq!(exceptions.len(), 1);
         let range = &exceptions[0].ranges[0];
         assert_eq!(range.start_seconds, 8 * 3600);
@@ -550,7 +602,7 @@ mod calendar_exception_tests {
         let mut first = exception(100, 600, 4, "A", 4);
         first[14..16].copy_from_slice(&100i16.to_le_bytes());
         let data = calendar(&[first, exception(101, 600, 4, "X", 4)]);
-        let exceptions = parse_calendar_exceptions(&data);
+        let exceptions = exceptions_of(&data);
         assert_eq!(exceptions.len(), 2);
         assert_eq!(exceptions[0].ranges.len(), MAX_PERIODS);
         assert_eq!(exceptions[1].from_date, get_date(&data, 424 + 92 + 4));
@@ -584,7 +636,7 @@ mod calendar_exception_tests {
             exception(101, 600, 4, "AB", 4),
             exception(102, 600, 4, "X", 4),
         ]);
-        let exceptions = parse_calendar_exceptions(&data);
+        let exceptions = exceptions_of(&data);
         assert_eq!(names(&exceptions), [Some("H"), Some("AB"), Some("X")]);
         assert_eq!(
             exceptions[2].from_date,

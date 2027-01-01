@@ -19,7 +19,8 @@ use std::path::Path;
 use zaf_mpp::container::var_meta::VarMeta;
 use zaf_mpp::model::{Calendar, CalendarException, Project};
 
-const FIXTURE: &str = "calendar-exception-precedence.mpp";
+/// Its exceptions are plain ranges: one that repeats becomes several.
+const FIXTURE: &str = "calendar/multi-day-exceptions/multi-day-exceptions-project2010-mpp14.mpp";
 const CALENDAR_DIR: &str = "/   114/TBkndCal";
 const CALENDAR_DATA_TYPE: i32 = 8;
 /// Day hours (420 bytes) and the exception count (4 bytes) come first.

@@ -12,6 +12,7 @@ pub(crate) mod depth;
 mod field_map;
 mod mpp14;
 pub(crate) mod p6;
+mod recurrence;
 
 use crate::container::comp_obj::CompObj;
 use crate::container::SliceContainer;

@@ -7,6 +7,13 @@
 - `Project`, `ProjectProperties` and `Task` have new public fields, listed
   below. Code that builds one with a struct literal must set them.
 
+### Changed for C and WebAssembly callers
+
+- `zaf_mpp_abi_version()` is now 2. The functions and the JSON envelope are
+  as before, but two P6 fields changed meaning, described under "Changed
+  output": a task's `percent_complete`, and `baseline` in PMXML. A host
+  built for version 1 should refuse this library until it has been checked.
+
 ### Added
 
 - All formats: `Task::remaining_duration` and `physical_percent_complete`;
@@ -43,10 +50,12 @@
   was always duration percent complete. WBS rows still average their
   activities by duration, now of these values. Whether an activity is
   critical does not depend on the type.
-- XER: a finished activity's `actual_duration` and `duration` are the working
-  time from its actual start to its actual finish, less any suspension.
-  They were its planned duration, however long it took. An activity in
-  progress is unchanged: planned less remaining.
+- P6: an activity measured by units that has no actual units is at 0%, even
+  when it has finished, as in MPXJ. WBS rows above it then stay below 100%.
+- XER: a started activity's `actual_duration` is the working time from its
+  actual start to its actual finish, or to the data date while it is in
+  progress, less any suspension. `duration` is that plus what remains. They
+  came from the planned duration, however long the work had taken.
 - PMXML: `actual_duration` is the file's own value when it has one.
 - PMXML: `Task::baseline` holds the current baseline project's dates,
   duration, work and cost when the file includes it. An activity that is not
@@ -56,6 +65,9 @@
 
 - MPP: the repeating exceptions of a file may give at most 1,000,000 days:
   `corrupt`.
+- The limit on MPP custom field text, 16 times the size of the file plus 1
+  MiB, now also counts the names of MPP calendar exceptions, and limits the
+  names in `other_projects` and `external_links`: `output_too_large`.
 
 ## 0.5.1
 

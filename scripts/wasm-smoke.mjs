@@ -66,7 +66,7 @@ function parseProject(input) {
   return JSON.parse(json);
 }
 
-assert.equal(zaf.zaf_mpp_abi_version(), 1, "ABI version");
+assert.equal(zaf.zaf_mpp_abi_version(), 2, "ABI version");
 assert.equal(readCString(zaf.zaf_mpp_version() >>> 0), crateVersion, "crate version");
 assert.equal(zaf.zaf_mpp_alloc(0), 0, "alloc(0) is null");
 assert.equal(zaf.zaf_mpp_alloc(0xffffffff), 0, "impossible alloc is null");

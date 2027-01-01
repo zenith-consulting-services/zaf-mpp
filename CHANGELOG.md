@@ -1,43 +1,61 @@
 # Changelog
 
-## 0.6.0
+## 0.6.0 (unreleased)
 
-### Breaking for Rust callers
+### What you get
 
-- `Project`, `ProjectProperties` and `Task` have new public fields, listed
-  below. Code that builds one with a struct literal must set them.
+- Corrected calendars: Project 2013 and later, repeating exceptions, and XER
+  calendars that were silently replaced by a standard week.
+- Durations, lag, slack and percent complete as Microsoft Project and P6
+  define them, and P6's current baseline from PMXML.
+- More of the plan: deadlines, inactive tasks, remaining and planned
+  duration, and for P6 activity IDs and types, schedule options, secondary
+  constraints, and links to other projects.
+- A list of what a file has that was not read, in `unread`.
+- Faster reading with much less memory, and large projects in batches over
+  the C interface.
+- The same bytes every time: one version of the library gives the same
+  output for the same file on every platform.
 
-### Changed for C and WebAssembly callers
+### What changes for callers
 
-- `zaf_mpp_abi_version()` is now 2. The functions and the JSON envelope are
-  as before, but two P6 fields changed meaning, described under "Changed
-  output": a task's `percent_complete`, and `baseline` in PMXML. A host
-  built for version 1 should refuse this library until it has been checked.
+- C and WebAssembly: the interface version, `zaf_mpp_abi_version()`, is now
+  2. The existing functions and the JSON envelope are as before, but two P6
+  fields changed meaning, described under "Changed output": a task's
+  `percent_complete`, and `baseline` in PMXML. A host built for version 1
+  should refuse this library until it has been checked.
+- Rust: `Project`, `ProjectProperties` and `Task` have new public fields,
+  listed below. Code that builds one with a struct literal must set them.
 
 ### Added
 
+- C and WebAssembly: `zaf_mpp_stream_open`, `zaf_mpp_stream_next` and
+  `zaf_mpp_stream_close` give a project in batches of about 1 MiB of JSON, so
+  that a large one never exists as a single text. The flag
+  `ZAF_MPP_OMIT_EMPTY` leaves out fields that are `null` or `[]`.
 - All formats: `Task::remaining_duration` and `physical_percent_complete`;
   `ProjectProperties::baseline_source`, which tells a saved baseline from
   planned dates; and `Project::unread`, counts of what the file has and this
   crate does not read.
 - MPP: `Task::deadline`, and `Task::active`, false for an inactive task.
-- P6: `Task::planned_duration`, the original duration. Use it to weight
-  progress by planned work: `duration` is the duration at completion.
-- P6: `Task::activity_id`, `activity_type`, `percent_complete_type`,
+- P6 tasks: `activity_id`, `activity_type`, `percent_complete_type`,
   `secondary_constraint_type` and `secondary_constraint_date`.
-- P6: `Task::minutes_per_day`, `minutes_per_week` and `minutes_per_month`
+- P6 tasks: `planned_duration`, the original duration. Use it to weight
+  progress by planned work: `duration` is the duration at completion.
+- P6 tasks: `minutes_per_day`, `minutes_per_week` and `minutes_per_month`
   for an activity on a calendar with other hours than the project's.
   Durations and float are in hours as before.
-- P6: `ProjectProperties::must_finish_by` and `progress_mode` (retained
-  logic, progress override or actual dates).
-- P6: `ProjectProperties::lag_calendar`, the calendar relationship lag is
-  measured on, and `start_to_start_lag_from`, actual start or early start.
-  Both are `null` when the file does not say, and `Unknown` when it has a
-  value this crate does not know.
-- P6: `Task::external_early_start` and `external_late_finish`.
-- P6: expected finish, suspend and resume dates are counted in `unread`.
+- P6 tasks: `external_early_start` and `external_late_finish`, which stand in
+  for links to projects that were not imported.
+- P6 properties: `must_finish_by` and `progress_mode` (retained logic,
+  progress override or actual dates).
+- P6 properties: `lag_calendar`, the calendar relationship lag is measured
+  on, and `start_to_start_lag_from`, actual start or early start. Both are
+  `null` when the file does not say, and `Unknown` when it has a value this
+  crate does not know.
 - P6: `Project::other_projects` and `external_links`. Both were dropped.
-- PMXML: the project's current baseline, when the file includes it.
+- P6: `unread` counts expected finish, suspend and resume dates, and for XER
+  "calendars that could not be read", in full or in part.
 
 ### Changed output
 
@@ -47,8 +65,6 @@
 - XER: a calendar whose data leaves out the name of its outer record
   (`(0||()(` for `(0||CalendarData()(`) is now read. Its working times and
   exceptions were lost, and it became Monday to Friday, 08:00 to 16:00.
-- XER: calendars with data that could not be read, in full or in part, are
-  counted in `unread` as "calendars that could not be read".
 - MPP of Project 2013 and later: calendars were read with the field order of
   Project 2010. Most were lost, and with them their working times and
   exceptions, and resources could have the wrong calendar.
@@ -83,11 +99,10 @@
 
 ### Performance
 
-- XER files are read much faster and with much less memory: fields are
-  borrowed from the file's text until a value is kept, and dates, numbers and
-  working time are worked out without intermediate text.
-- MPP files are read faster, with fewer searches and copies.
-- The C interface writes its JSON straight into one buffer.
+- XER: fields are borrowed from the file's text until a value is kept, and
+  dates, numbers and working time are worked out without intermediate text.
+- MPP: fewer searches and copies.
+- C and WebAssembly: the JSON is written straight into one buffer.
 
 ### Limits
 

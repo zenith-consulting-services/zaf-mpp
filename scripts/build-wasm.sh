@@ -35,6 +35,9 @@ EXPORTS=(
   zaf_mpp_version
   zaf_mpp_parse_project
   zaf_mpp_parse
+  zaf_mpp_stream_open
+  zaf_mpp_stream_next
+  zaf_mpp_stream_close
   zaf_mpp_free_string
   zaf_mpp_alloc
   zaf_mpp_dealloc

@@ -16,7 +16,10 @@
 //! | [`zaf_mpp_version`] | Crate version, a static NUL-terminated string. Never freed. |
 //! | [`zaf_mpp_parse_project`] | Parse MPP14, P6 XER or P6 PMXML bytes into a JSON envelope. |
 //! | [`zaf_mpp_parse`] | As above, MPP14 only (kept for existing callers). |
-//! | [`zaf_mpp_free_string`] | Free a string returned by either parse function. |
+//! | [`zaf_mpp_stream_open`] | Parse as [`zaf_mpp_parse_project`] does, to read the result in batches. |
+//! | [`zaf_mpp_stream_next`] | The next batch, a JSON envelope. Null after the last. |
+//! | [`zaf_mpp_stream_close`] | Free a stream, at any point. |
+//! | [`zaf_mpp_free_string`] | Free a string returned by a parse function or [`zaf_mpp_stream_next`]. |
 //! | [`zaf_mpp_alloc`] | Allocate an input buffer inside the library (for WebAssembly hosts). |
 //! | [`zaf_mpp_dealloc`] | Free a buffer from [`zaf_mpp_alloc`]. |
 //!
@@ -64,6 +67,50 @@
 //! accepts `NaN` and `inf`, and a crafted MPP file can hold an infinite
 //! value. A host must decode every number as "number or null" (or treat a
 //! `null` where it needs a number as a failed parse), never assume it.
+//!
+//! # Batches
+//!
+//! The JSON of a large schedule is larger than the model it is written from,
+//! and a parse call holds both at once. The stream calls hold the model and
+//! one batch of JSON, and free each item of the model once it is written.
+//!
+//! - Every batch is an envelope as above. The object in `ok` has some of the
+//!   project's fields. A list can be divided over batches: append what each
+//!   has to what came before. All batches together are `<project>`.
+//! - The first batch also has `format`, `counts` (the length of every list)
+//!   and `properties`. `format` is 1. Hosts refuse a value they do not know;
+//!   it changes only together with the interface version.
+//! - The items of the lists come in this order, in as many batches as they
+//!   need: `calendars`, `resources`, `other_projects`, `external_links`,
+//!   `unread`, `tasks`, `assignments`. A batch can end one list and begin the
+//!   next, and a small project is one batch. A list that has items is only in
+//!   the batches that carry some of them, so the first may have no `tasks`.
+//!   With flags 0 the first batch also has every empty list, as `[]`, so
+//!   `"assignments": []` can come before any tasks.
+//! - A batch ends after the item that takes it past 1 MiB, or after 5,000
+//!   items. An item is never divided, so one huge task makes one huge batch.
+//! - With flags 0 the batches together have every field of the full output,
+//!   and every item has all of its fields. With [`ZAF_MPP_OMIT_EMPTY`] an
+//!   object field whose value is `null` or `[]` is left out, and nothing else
+//!   is: a field missing from an item, or a list in no batch, means exactly
+//!   that.
+//!   `false`, `0`, `""` and `{}` are written, and so is every item of a list,
+//!   so that positions mean what they did (an unused one of the ten
+//!   `baselines` is `{}`).
+//! - An error is an envelope too, always the last text. It can follow batches
+//!   that were fine (a panic while writing), which the host then discards.
+//!
+//! # The same bytes every time
+//!
+//! One version of this library gives the same bytes for the same file, call
+//! and flags: in every batch, with the same batch boundaries, in every run and
+//! process and on every platform, WebAssembly too. Nothing in the output
+//! depends on time, memory, threads or the order of a hash map: their seeds
+//! can differ from run to run, and none is iterated where its order could
+//! show. Another version may give other bytes and other boundaries. The
+//! exceptions are failures of the process and not of the file: a `panic`
+//! error, running out of memory, and a length that is too large for the
+//! platform.
 //!
 //! # Safety model
 //!
@@ -159,7 +206,9 @@ use std::slice;
 use serde::Serialize;
 
 use crate::error::MppError;
+use crate::json::{self, Fields};
 use crate::model::Project;
+use crate::stream::Texts;
 
 /// The interface version [`zaf_mpp_abi_version`] reports. Incremented on
 /// any breaking change to the exported functions or the JSON envelope
@@ -197,15 +246,81 @@ fn error_json(kind: &'static str, message: impl Into<String>) -> String {
     })
 }
 
+/// What a stream handle points to: a parsed file, or the error that parsing
+/// it gave, with what is left to send of it. C sees an opaque type.
+pub struct ZafMppStream(Stream);
+
+enum Stream {
+    Texts(Box<Texts>),
+    /// An error envelope that is not sent yet.
+    Error(Vec<u8>),
+    Ended,
+}
+
+impl Stream {
+    /// Parse `bytes`, or keep the error to send.
+    fn open(
+        bytes: Result<&[u8], String>,
+        flags: u32,
+        parse: fn(&[u8]) -> Result<Project, MppError>,
+    ) -> Stream {
+        let fields = match flags {
+            0 => Fields::All,
+            ZAF_MPP_OMIT_EMPTY => Fields::WithValue,
+            _ => {
+                let message = format!("unknown flags: {flags:#x}");
+                return Stream::Error(error_json("invalid_argument", message).into_bytes());
+            }
+        };
+        let bytes = match bytes {
+            Ok(bytes) => bytes,
+            Err(envelope) => return Stream::Error(envelope.into_bytes()),
+        };
+        let parsed = catch(|| match parse(bytes) {
+            Ok(project) => Stream::Texts(Box::new(Texts::new(project, fields))),
+            Err(e) => Stream::Error(error_json(e.kind(), e.to_string()).into_bytes()),
+        });
+        parsed.unwrap_or_else(|envelope| Stream::Error(envelope.into_bytes()))
+    }
+
+    /// The next text that `write` gives, or an error envelope. The stream has
+    /// ended after an error, also one in the middle.
+    fn next(
+        &mut self,
+        write: impl FnOnce(&mut Texts) -> serde_json::Result<Option<Vec<u8>>>,
+    ) -> Option<Vec<u8>> {
+        // Ended unless all goes well.
+        let mut texts = match mem::replace(self, Stream::Ended) {
+            Stream::Texts(texts) => texts,
+            Stream::Error(envelope) => return Some(envelope),
+            Stream::Ended => return None,
+        };
+        let written = catch(|| {
+            let text = write(&mut texts);
+            (text, texts)
+        });
+        match written {
+            Ok((Ok(text), texts)) => {
+                if text.is_some() {
+                    *self = Stream::Texts(texts);
+                }
+                text
+            }
+            Ok((Err(e), _)) => Some(error_json("corrupt", e.to_string()).into_bytes()),
+            Err(envelope) => Some(envelope.into_bytes()),
+        }
+    }
+}
+
 fn project_json(project: Project) -> serde_json::Result<Vec<u8>> {
     // A little over what each of these usually takes, so that a large text
     // is not copied again and again as it grows.
     let exceptions: usize = project.calendars.iter().map(|c| c.exceptions.len()).sum();
     let size =
         project.tasks.len() * 2400 + project.assignments.len() * 280 + exceptions * 130 + 8192;
-    let mut json = Vec::with_capacity(size);
-    crate::json::write(&Envelope::Ok(Box::new(project)), &mut json)?;
-    Ok(json)
+    let mut text = Vec::with_capacity(size);
+    json::write(&Envelope::Ok(Box::new(project)), Fields::All, &mut text)?;
+    Ok(text)
 }
 
 /// Extract a human-readable message from a caught panic payload.
@@ -231,6 +346,53 @@ fn string_to_raw(s: impl Into<Vec<u8>>) -> *mut c_char {
     }
 }
 
+/// Run `f`, turning a panic into an error envelope.
+fn catch<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+    panic::catch_unwind(AssertUnwindSafe(f)).map_err(|payload| {
+        let message = panic_message(&*payload);
+        // A payload's own destructor could panic; dropping it inside a
+        // second `catch_unwind` keeps that unwind inside the library
+        // too. If that destructor's payload also panics on drop it is
+        // leaked rather than dropped.
+        if let Err(inner) = panic::catch_unwind(AssertUnwindSafe(move || drop(payload))) {
+            mem::forget(inner);
+        }
+        error_json("panic", message)
+    })
+}
+
+/// The input buffer of a parse call, or an error envelope if `bytes` and
+/// `len` cannot describe one.
+///
+/// # Safety
+///
+/// If `bytes` is non-null and `len <= isize::MAX`, `bytes` must be valid
+/// for reads of `len` bytes and not be written to for the lifetime `'a`,
+/// which the caller chooses.
+unsafe fn input<'a>(bytes: *const c_uchar, len: usize) -> Result<&'a [u8], String> {
+    if bytes.is_null() && len != 0 {
+        return Err(error_json(
+            "invalid_argument",
+            format!("null buffer with length {len}"),
+        ));
+    }
+    if len > isize::MAX as usize {
+        return Err(error_json(
+            "invalid_argument",
+            format!("length {len} is larger than any buffer can be"),
+        ));
+    }
+    if bytes.is_null() {
+        return Ok(&[]);
+    }
+    // SAFETY: `bytes` is non-null and `len <= isize::MAX` (checked above),
+    // and `u8` has alignment 1, so the remaining requirements of
+    // `from_raw_parts` (the pointer is valid for reads of `len` bytes, and
+    // the memory is not mutated while the slice lives) are exactly the
+    // caller's contract in this function's `# Safety` section.
+    Ok(unsafe { slice::from_raw_parts(bytes, len) })
+}
+
 /// Shared body of the two parse exports: validate the pointer and length,
 /// run `parse` with panics caught, and return the envelope as an owned C
 /// string.
@@ -245,54 +407,20 @@ unsafe fn parse_to_envelope(
     len: usize,
     parse: fn(&[u8]) -> Result<Project, MppError>,
 ) -> *mut c_char {
-    if bytes.is_null() && len != 0 {
-        return string_to_raw(error_json(
-            "invalid_argument",
-            format!("null buffer with length {len}"),
-        ));
-    }
-    if len > isize::MAX as usize {
-        return string_to_raw(error_json(
-            "invalid_argument",
-            format!("length {len} is larger than any buffer can be"),
-        ));
-    }
-    let slice: &[u8] = if bytes.is_null() {
-        &[]
-    } else {
-        // SAFETY: `bytes` is non-null and `len <= isize::MAX` (checked
-        // above), and `u8` has alignment 1, so the remaining requirements
-        // of `from_raw_parts` (the pointer is valid for reads of `len`
-        // bytes, and the memory is not mutated while the slice lives) are
-        // exactly the caller's contract in this function's `# Safety`
-        // section. The slice does not outlive this call.
-        unsafe { slice::from_raw_parts(bytes, len) }
+    // SAFETY: the caller's contract is the one `input` needs, for as long as
+    // this call lasts, and the slice does not outlive it.
+    let bytes = match unsafe { input(bytes, len) } {
+        Ok(bytes) => bytes,
+        Err(envelope) => return string_to_raw(envelope),
     };
-
-    // Serialisation runs inside the same `catch_unwind` as parsing, so a
-    // panic in either becomes an error envelope.
-    let result = panic::catch_unwind(AssertUnwindSafe(|| match parse(slice) {
+    // Serialisation runs inside the same `catch` as parsing, so a panic in
+    // either becomes an error envelope.
+    let json = catch(|| match parse(bytes) {
         Ok(project) => project_json(project)
             .unwrap_or_else(|e| error_json("corrupt", e.to_string()).into_bytes()),
         Err(e) => error_json(e.kind(), e.to_string()).into_bytes(),
-    }));
-
-    let json = match result {
-        Ok(json) => json,
-        Err(payload) => {
-            let message = panic_message(&*payload);
-            // A payload's own destructor could panic; dropping it inside a
-            // second `catch_unwind` keeps that unwind inside the library
-            // too. If that destructor's payload also panics on drop it is
-            // leaked rather than dropped.
-            if let Err(inner) = panic::catch_unwind(AssertUnwindSafe(move || drop(payload))) {
-                mem::forget(inner);
-            }
-            error_json("panic", message).into_bytes()
-        }
-    };
-
-    string_to_raw(json)
+    });
+    string_to_raw(json.unwrap_or_else(String::into_bytes))
 }
 
 /// Parse an MPP14 file held in `bytes[0..len)` and return a JSON envelope
@@ -328,13 +456,83 @@ pub unsafe extern "C" fn zaf_mpp_parse_project(bytes: *const c_uchar, len: usize
     unsafe { parse_to_envelope(bytes, len, crate::read_project_bytes) }
 }
 
-/// Free a string previously returned by [`zaf_mpp_parse`] or
-/// [`zaf_mpp_parse_project`]. Null is a no-op.
+/// A flag for [`zaf_mpp_stream_open`]: leave out each object field whose value
+/// is `null` or `[]`.
+pub const ZAF_MPP_OMIT_EMPTY: u32 = 1;
+
+/// Parse a schedule file as [`zaf_mpp_parse_project`] does, and return a
+/// stream of its contents: [`zaf_mpp_stream_next`] gives them in texts of
+/// limited size, so that the whole never exists as one. `flags` is 0 or
+/// [`ZAF_MPP_OMIT_EMPTY`].
+///
+/// Never returns null. A bad argument, an unknown flag or a file that cannot
+/// be read gives a stream whose only text is the error envelope. The input
+/// buffer is not used after this call. Close the stream with
+/// [`zaf_mpp_stream_close`].
 ///
 /// # Safety
 ///
-/// `s` must be null, or a pointer returned by one of this library's parse
-/// functions that has not been freed yet and whose bytes (including the
+/// As for [`zaf_mpp_parse`].
+#[no_mangle]
+pub unsafe extern "C" fn zaf_mpp_stream_open(
+    bytes: *const c_uchar,
+    len: usize,
+    flags: u32,
+) -> *mut ZafMppStream {
+    // SAFETY: the caller's contract is the one `input` needs, for as long as
+    // this call lasts, and the slice does not outlive it.
+    let bytes = unsafe { input(bytes, len) };
+    let stream = Stream::open(bytes, flags, crate::read_project_bytes);
+    Box::into_raw(Box::new(ZafMppStream(stream)))
+}
+
+/// The next text of a stream, owned by the caller (free it with
+/// [`zaf_mpp_free_string`]), or null once there are no more. An error
+/// envelope is the last text. Null for a null `stream`.
+///
+/// # Safety
+///
+/// `stream` must be null, or a pointer from [`zaf_mpp_stream_open`] that is
+/// not closed yet and that no other thread is using.
+#[no_mangle]
+pub unsafe extern "C" fn zaf_mpp_stream_next(stream: *mut ZafMppStream) -> *mut c_char {
+    if stream.is_null() {
+        return ptr::null_mut();
+    }
+    // SAFETY: by the caller's contract `stream` came from `Box::into_raw` in
+    // `zaf_mpp_stream_open`, is not freed, and no other call is using it, so
+    // this is the only reference to it. The reference ends with this call.
+    let ZafMppStream(stream) = unsafe { &mut *stream };
+    stream
+        .next(Texts::next)
+        .map_or(ptr::null_mut(), string_to_raw)
+}
+
+/// Close a stream and free what is left of it. Allowed at any point, before
+/// the last text too. Texts already returned stay valid. Null is a no-op.
+///
+/// # Safety
+///
+/// As for [`zaf_mpp_stream_next`]; `stream` must not be used afterwards.
+#[no_mangle]
+pub unsafe extern "C" fn zaf_mpp_stream_close(stream: *mut ZafMppStream) {
+    if stream.is_null() {
+        return;
+    }
+    // SAFETY: by the caller's contract `stream` came from `Box::into_raw` in
+    // `zaf_mpp_stream_open`, is not freed, and nothing else is using it, so
+    // the box is rebuilt, and freed, exactly once.
+    let stream = unsafe { Box::from_raw(stream) };
+    // There is no one to tell of a panic while freeing.
+    let _ = catch(|| drop(stream));
+}
+
+/// Free a string previously returned by [`zaf_mpp_parse`],
+/// [`zaf_mpp_parse_project`] or [`zaf_mpp_stream_next`]. Null is a no-op.
+///
+/// # Safety
+///
+/// `s` must be null, or a pointer returned by one of those functions that has not been freed yet and whose bytes (including the
 /// terminating NUL) have not been modified.
 #[no_mangle]
 pub unsafe extern "C" fn zaf_mpp_free_string(s: *mut c_char) {
@@ -592,6 +790,36 @@ mod tests {
         let json = envelope_from(parser_with_panicking_payload);
         assert!(json.contains("\"kind\":\"panic\""), "{json}");
         assert!(json.contains("unknown panic"), "{json}");
+    }
+
+    fn text(text: Option<Vec<u8>>) -> String {
+        String::from_utf8(text.expect("a text")).unwrap()
+    }
+
+    #[test]
+    fn a_parser_panic_is_the_only_text_of_a_stream() {
+        for parse in [panicking_parser, parser_with_panicking_payload] {
+            let mut stream = Stream::open(Ok(b"any bytes"), 0, parse);
+            assert!(text(stream.next(Texts::next)).contains("\"kind\":\"panic\""));
+            assert!(stream.next(Texts::next).is_none());
+        }
+    }
+
+    #[test]
+    fn a_panic_while_writing_ends_the_stream() {
+        let parse =
+            |_: &[u8]| crate::read_project_bytes(b"ERMHDR\t19\n%T\tPROJECT\n%F\tproj_id\n%R\t1\n");
+        let mut stream = Stream::open(Ok(b""), 0, parse);
+        assert!(matches!(stream, Stream::Texts(_)));
+        let panicked = text(stream.next(|_| panic!("synthetic writer panic")));
+        assert!(panicked.contains("synthetic writer panic"), "{panicked}");
+        assert!(stream.next(Texts::next).is_none());
+    }
+
+    #[test]
+    fn a_stream_can_move_to_another_thread() {
+        fn assert_send<T: Send>() {}
+        assert_send::<ZafMppStream>();
     }
 
     #[test]

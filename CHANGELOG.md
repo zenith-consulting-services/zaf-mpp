@@ -30,6 +30,12 @@
   Durations and float are in hours as before.
 - P6: `ProjectProperties::must_finish_by` and `progress_mode` (retained
   logic, progress override or actual dates).
+- P6: `ProjectProperties::lag_calendar`, the calendar relationship lag is
+  measured on, and `start_to_start_lag_from`, actual start or early start.
+  Both are `null` when the file does not say, and `Unknown` when it has a
+  value this crate does not know.
+- P6: `Task::external_early_start` and `external_late_finish`.
+- P6: expected finish, suspend and resume dates are counted in `unread`.
 - P6: `Project::other_projects` and `external_links`. Both were dropped.
 - PMXML: the project's current baseline, when the file includes it.
 

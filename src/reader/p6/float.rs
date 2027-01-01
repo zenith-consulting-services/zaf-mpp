@@ -64,28 +64,6 @@ impl TotalFloatType {
     }
 }
 
-/// The calendar relationship lag is measured on.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LagCalendar {
-    #[default]
-    Predecessor,
-    Successor,
-    ProjectDefault,
-    TwentyFourHour,
-}
-
-impl LagCalendar {
-    /// Ported from `RelationshipLagCalendarHelper.getInstanceFromXml`.
-    pub(crate) fn from_xml(value: Option<&str>) -> Self {
-        match value {
-            Some("Successor Activity Calendar") => LagCalendar::Successor,
-            Some("Project Default Calendar") => LagCalendar::ProjectDefault,
-            Some("24 Hour Calendar") => LagCalendar::TwentyFourHour,
-            _ => LagCalendar::Predecessor,
-        }
-    }
-}
-
 /// A day with more working periods than this has them merged first, so that
 /// a calendar cannot make every measurement slow.
 pub(super) const MAX_SEPARATE_RANGES: usize = 48;
@@ -353,11 +331,14 @@ impl<'a> Calculator<'a> {
         }
         let (from, mut to) = (from?, to?);
         if lag != 0.0 {
-            let calendar = match project.map(|p| p.lag_calendar).unwrap_or_default() {
-                LagCalendar::Predecessor => self.calendar(predecessor, project)?,
-                LagCalendar::Successor => self.calendar(successor, project)?,
-                LagCalendar::ProjectDefault => self.default_calendar(project)?,
-                LagCalendar::TwentyFourHour => &self.twenty_four_hour,
+            let calendar = match project.and_then(|p| p.lag_calendar) {
+                // As in MPXJ when the file does not say.
+                None | Some(LagCalendar::Predecessor | LagCalendar::Unknown) => {
+                    self.calendar(predecessor, project)?
+                }
+                Some(LagCalendar::Successor) => self.calendar(successor, project)?,
+                Some(LagCalendar::ProjectDefault) => self.default_calendar(project)?,
+                Some(LagCalendar::TwentyFourHour) => &self.twenty_four_hour,
             };
             to = move_by_working_hours(calendar, to, -lag)?;
         }

@@ -7,8 +7,8 @@
 //! layouts Oracle's XER data map and MPXJ's P6 schema classes give.
 
 use zaf_mpp::model::{
-    ActivityType, BaselineSource, ConstraintType, ExternalDirection, PercentCompleteType,
-    ProgressMode, RelationType, Task,
+    ActivityType, BaselineSource, ConstraintType, ExternalDirection, LagCalendar,
+    PercentCompleteType, ProgressMode, RelationType, StartToStartLagFrom, Task,
 };
 use zaf_mpp::Project;
 
@@ -412,6 +412,78 @@ fn project_settings() {
 }
 
 #[test]
+fn xer_lag_options() {
+    let lag = |row: &str| {
+        let other = "proj_id=200|sched_calendar_on_relationship_lag=rcal_24Hour|sched_lag_early_start_flag=Y";
+        let options = table("SCHEDOPTIONS", &[other, &format!("proj_id=100{row}")]);
+        let p = read_sample(&options).properties;
+        (p.lag_calendar, p.start_to_start_lag_from, p.progress_mode)
+    };
+    for (code, calendar) in [
+        ("rcal_Predecessor", LagCalendar::Predecessor),
+        ("rcal_Successor", LagCalendar::Successor),
+        ("rcal_ProjDefault", LagCalendar::ProjectDefault),
+        ("rcal_24Hour", LagCalendar::TwentyFourHour),
+        ("rcal_New", LagCalendar::Unknown),
+    ] {
+        let row = format!("|sched_calendar_on_relationship_lag={code}");
+        assert_eq!(lag(&row), (Some(calendar), None, None));
+    }
+    for (flag, from) in [
+        ("Y", StartToStartLagFrom::EarlyStart),
+        ("N", StartToStartLagFrom::ActualStart),
+        ("?", StartToStartLagFrom::Unknown),
+    ] {
+        let row = format!("|sched_lag_early_start_flag={flag}");
+        assert_eq!(lag(&row), (None, Some(from), None));
+    }
+    // Not said: an empty column, and no row at all.
+    assert_eq!(lag(""), (None, None, None));
+    let p = read_sample("").properties;
+    assert_eq!((p.lag_calendar, p.start_to_start_lag_from), (None, None));
+}
+
+/// Expected finish, suspend and resume dates are only counted, over every
+/// project in the file. External dates are on the task.
+#[test]
+fn xer_activity_dates() {
+    let xer = sample("").replace(
+        &table("TASKACTV", &["task_id=1|actv_code_id=1", "task_id=2|actv_code_id=1"]),
+        &table(
+            "TASK",
+            &[
+                "task_id=8|proj_id=100|wbs_id=1000|task_name=Linked|external_early_start_date=2023-05-01 08:00|external_late_end_date=2023-05-12 16:00|expect_end_date=2023-05-09 16:00|suspend_date=|resume_date=",
+                "task_id=9|proj_id=200|wbs_id=2001|task_name=Away|external_early_start_date=|external_late_end_date=|expect_end_date=2023-05-10 16:00|suspend_date=2023-05-03 08:00|resume_date=",
+            ],
+        ),
+    );
+    // One TASK table in a file: keep the second.
+    let first = xer.find("%T\tTASK\r\n").unwrap();
+    let end = first + xer[first..].find("%T\tTASKPRED").unwrap();
+    let xer = format!("{}{}", &xer[..first], &xer[end..]);
+    let project = zaf_mpp::read_xer_bytes(xer.as_bytes()).expect("sample reads");
+
+    let linked = task(&project, "Linked");
+    let text = |date: Option<zaf_mpp::util::MppDateTime>| date.map(|d| d.to_string());
+    let (start, finish) = ("2023-05-01T08:00:00", "2023-05-12T16:00:00");
+    assert_eq!(text(linked.external_early_start).as_deref(), Some(start));
+    assert_eq!(text(linked.external_late_finish).as_deref(), Some(finish));
+    let wbs = task(&project, "Main works");
+    assert!(wbs.external_early_start.is_none() && wbs.external_late_finish.is_none());
+
+    let count = |what: &str| {
+        project
+            .unread
+            .iter()
+            .find(|u| u.what == what)
+            .map(|u| u.count)
+    };
+    assert_eq!(count("expected finish dates"), Some(2));
+    assert_eq!(count("suspend dates"), Some(1));
+    assert_eq!(count("resume dates"), None);
+}
+
+#[test]
 fn other_projects_and_links_to_them() {
     let project = read_sample("");
     let others: Vec<_> = project
@@ -463,6 +535,8 @@ fn what_is_not_read_is_counted() {
             ("activity code assignments", 2),
             ("user field values", 1),
             ("steps", 3),
+            ("suspend dates", 1),
+            ("resume dates", 1),
             ("links to missing activities", 1),
         ]
     );
@@ -761,6 +835,70 @@ fn pmxml_progress_mode() {
         }
     }
     assert_eq!(read_pmxml("", "").properties.progress_mode, None);
+}
+
+#[test]
+fn pmxml_lag_options() {
+    let calendar = |v: &str| format!("<RelationshipLagCalendar>{v}</RelationshipLagCalendar>");
+    let from =
+        |v: &str| format!("<StartToStartLagCalculationType>{v}</StartToStartLagCalculationType>");
+    let lag = |xml: &str| {
+        let p = read_pmxml("", xml).properties;
+        (p.lag_calendar, p.start_to_start_lag_from)
+    };
+    let in_options = |xml: String| format!("<ScheduleOptions>{xml}</ScheduleOptions>");
+    for (text, value) in [
+        ("Predecessor Activity Calendar", LagCalendar::Predecessor),
+        ("Successor Activity Calendar", LagCalendar::Successor),
+        ("Project Default Calendar", LagCalendar::ProjectDefault),
+        ("24 Hour Calendar", LagCalendar::TwentyFourHour),
+        ("Something else", LagCalendar::Unknown),
+    ] {
+        assert_eq!(lag(&calendar(text)), (Some(value), None));
+        assert_eq!(lag(&in_options(calendar(text))), (Some(value), None));
+    }
+    for (text, value) in [
+        ("1", StartToStartLagFrom::EarlyStart),
+        ("true", StartToStartLagFrom::EarlyStart),
+        ("0", StartToStartLagFrom::ActualStart),
+        ("false", StartToStartLagFrom::ActualStart),
+        ("maybe", StartToStartLagFrom::Unknown),
+    ] {
+        assert_eq!(lag(&from(text)), (None, Some(value)));
+        assert_eq!(lag(&in_options(from(text))), (None, Some(value)));
+    }
+    // The schedule options win over the project's own element.
+    let both = calendar("24 Hour Calendar") + &in_options(calendar("Successor Activity Calendar"));
+    assert_eq!(lag(&both), (Some(LagCalendar::Successor), None));
+    assert_eq!(lag(""), (None, None));
+    // As in MPXJ, options without the calendar leave it unknown.
+    let options_without = calendar("24 Hour Calendar") + &in_options(String::new());
+    assert_eq!(lag(&options_without), (None, None));
+}
+
+#[test]
+fn pmxml_activity_dates() {
+    let dates = "<ExpectedFinishDate>2023-04-20T16:00:00</ExpectedFinishDate><SuspendDate>2023-04-13T08:00:00</SuspendDate><ResumeDate xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"/><ExternalEarlyStartDate>2023-04-12T08:00:00</ExternalEarlyStartDate><ExternalLateFinishDate>2023-04-21T16:00:00</ExternalLateFinishDate>";
+    // Both A2 and its copy in the baseline get them.
+    let xml = pmxml(CURRENT, "").replace("<Id>A2</Id>", &format!("<Id>A2</Id>{dates}"));
+    let project = zaf_mpp::read_pmxml_bytes(xml.as_bytes()).expect("sample reads");
+
+    let part = task(&project, "Part done");
+    let start = part.external_early_start.expect("external early start");
+    let finish = part.external_late_finish.expect("external late finish");
+    assert_eq!(start.to_string(), "2023-04-12T08:00:00");
+    assert_eq!(finish.to_string(), "2023-04-21T16:00:00");
+
+    let count = |what: &str| {
+        project
+            .unread
+            .iter()
+            .find(|u| u.what == what)
+            .map(|u| u.count)
+    };
+    assert_eq!(count("expected finish dates"), Some(1));
+    assert_eq!(count("suspend dates"), Some(1));
+    assert_eq!(count("resume dates"), None);
 }
 
 /// Values no P6 writes give an error or a project, and never a panic.

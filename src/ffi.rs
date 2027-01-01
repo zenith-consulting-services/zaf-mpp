@@ -77,16 +77,23 @@
 //! - Every batch is an envelope as above. The object in `ok` has some of the
 //!   project's fields. A list can be divided over batches: append what each
 //!   has to what came before. All batches together are `<project>`.
-//! - The first batch also has `format` (1), `counts` (the length of every
-//!   list) and `properties`. The lists come in this order, in as many batches
-//!   as they need: `calendars`, `resources`, `other_projects`,
-//!   `external_links`, `unread`, `tasks`, `assignments`. A batch can end one
-//!   list and begin the next, and a small project is one batch.
+//! - The first batch also has `format`, `counts` (the length of every list)
+//!   and `properties`. `format` is 1. Hosts refuse a value they do not know;
+//!   it changes only together with the interface version.
+//! - The items of the lists come in this order, in as many batches as they
+//!   need: `calendars`, `resources`, `other_projects`, `external_links`,
+//!   `unread`, `tasks`, `assignments`. A batch can end one list and begin the
+//!   next, and a small project is one batch. A list that has items is only in
+//!   the batches that carry some of them, so the first may have no `tasks`.
+//!   With flags 0 the first batch also has every empty list, as `[]`, so
+//!   `"assignments": []` can come before any tasks.
 //! - A batch ends after the item that takes it past 1 MiB, or after 5,000
 //!   items. An item is never divided, so one huge task makes one huge batch.
-//! - With flags 0 every field is there, as in the full output. With
-//!   [`ZAF_MPP_OMIT_EMPTY`] an object field whose value is `null` or `[]` is
-//!   left out, and nothing else is: a missing field means exactly that.
+//! - With flags 0 the batches together have every field of the full output,
+//!   and every item has all of its fields. With [`ZAF_MPP_OMIT_EMPTY`] an
+//!   object field whose value is `null` or `[]` is left out, and nothing else
+//!   is: a field missing from an item, or a list in no batch, means exactly
+//!   that.
 //!   `false`, `0`, `""` and `{}` are written, and so is every item of a list,
 //!   so that positions mean what they did (an unused one of the ten
 //!   `baselines` is `{}`).

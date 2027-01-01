@@ -54,18 +54,25 @@
  * What a batch is. Each text is {"ok": {...}} with some of the project's
  * fields. Append every list to what earlier batches had of it; all batches
  * together are <project>. In order:
- *   format       1. In the first batch only, as are the next two.
+ *   format       1. Refuse a value you do not know. It changes only together
+ *                with the interface version. In the first batch only, as are
+ *                the next two.
  *   counts       how many items each list has in all, {"tasks": 37, ...}
  *   properties   as in <project>
  *   calendars, resources, other_projects, external_links, unread, tasks,
- *   assignments  in this order, each in as many batches as it needs
+ *   assignments  their items in this order, in as many batches as they need
+ * A list that has items is only in the batches that carry some of them, so
+ * the first batch may have no tasks. With flags 0 the first batch also has
+ * every empty list, as [], so "assignments": [] can come before any tasks.
  * A batch can end one list and begin the next; a small project is one batch.
  * A batch ends after the item that takes it past 1 MiB, or after 5,000 items.
  * An item is never divided, so a task with a huge name is a huge batch.
  *
- * A missing field. With flags 0 every field is present, as in <project>. With
- * ZAF_MPP_OMIT_EMPTY, a field of an object is left out if its value is null
- * or [], and for no other reason: a missing field means exactly null or [].
+ * A missing field. With flags 0 the batches together have every field of
+ * <project>, and every item has all of its fields. With ZAF_MPP_OMIT_EMPTY, a
+ * field of an object is left out if its value is null or [], and for no other
+ * reason: a field that is missing from an item, or a list that is in no batch,
+ * means exactly null or [].
  * false, 0, "" and {} are always written, and so is every item of a list, so
  * that positions do not change. For example
  *   {"id": 1, "name": null, "active": false, "predecessors": [],
@@ -91,18 +98,18 @@
  * file's: a panic, out of memory, a len too large for the platform.
  *
  * Version 2 has the functions and result shapes of version 1, and the stream
- * functions. Two P6 fields changed meaning. A task's percent_complete follows the activity's
- * percent complete type (it was always duration percent complete), and on a
- * WBS row it is the row's own duration percent complete (it was an average of
- * its activities). For PMXML a task's baseline is the project's current
- * baseline when the file has it (it was always the planned dates).
+ * functions. Two P6 fields changed meaning. A task's percent_complete follows
+ * the activity's percent complete type (it was always duration percent
+ * complete), and on a WBS row it is the row's own duration percent complete
+ * (it was an average of its activities). For PMXML a task's baseline is the
+ * project's current baseline when the file has it (it was always the planned
+ * dates).
  *
  * Handled safely: input NULL with len 0 (an empty file); input NULL with
  * len > 0, or len > PTRDIFF_MAX (invalid_argument, the pointer is not read);
  * any bytes, including invalid UTF-8; free of NULL; next and close of a NULL
- * stream; zaf_mpp_dealloc with a
- * wrong len (ignored, nothing freed); zaf_mpp_alloc(0) or an impossible size
- * (returns NULL).
+ * stream; zaf_mpp_dealloc with a wrong len (ignored, nothing freed);
+ * zaf_mpp_alloc(0) or an impossible size (returns NULL).
  *
  * Undefined behaviour (the library cannot detect it): an input pointer not
  * readable for len bytes; changing the input during a call; double free;
@@ -144,7 +151,8 @@
  *
  * Threads. Calls share no state and may run at the same time on different
  * buffers and different streams. One stream can be used by one thread at a
- * time; it may move from one thread to another between calls. A caught panic still writes a line to stderr (Rust's panic hook).
+ * time; it may move from one thread to another between calls. A caught panic
+ * still writes a line to stderr (Rust's panic hook).
  */
 
 #ifndef ZAF_MPP_H

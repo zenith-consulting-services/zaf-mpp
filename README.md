@@ -152,12 +152,18 @@ zaf_mpp_stream_close(stream);
 
 (Rust callers need neither: `read_project_bytes` gives the project itself.)
 
-- **Order.** The first batch has `format` (1), `counts` (the length of every
-  list, for a progress bar) and `properties`. Then come `calendars`,
+- **Order.** The first batch has `format`, `counts` (the length of every list,
+  for a progress bar) and `properties`. Then come the items of `calendars`,
   `resources`, `other_projects`, `external_links`, `unread`, `tasks` and
   `assignments`, in this order. A list can be divided over batches, and a
   batch can hold parts of several lists: append each to what you have. All
   batches together are what the single call returns.
+- **Lists in a batch.** A list that has items is only in the batches that carry
+  some of them, so the first batch may have no `tasks`. With flags 0 the first
+  batch also has every empty list, as `[]`, so `"assignments": []` can come
+  before any tasks.
+- **`format`** is 1. Refuse a value you do not know. It changes only together
+  with the interface version.
 - **Size.** A batch ends after the item that takes it past 1 MiB, or after
   5,000 items. An item is never divided.
 - **Ownership.** The file's bytes are only needed during `open`. Free every
@@ -183,12 +189,14 @@ and how many there are:
 | TypeScript | [`examples/typescript`](examples/typescript/zaf-mpp.ts) | `zaf_mpp.wasm`, in a browser or Node 22.18 |
 | Python | [`examples/python`](examples/python/schedule.py) | Python 3.8, `ctypes` |
 
-**Flags.** With 0 every field is there, as in the single call. With
-`ZAF_MPP_OMIT_EMPTY` (1) a field of an object is left out if its value is
-`null` or `[]`, which makes the JSON much shorter. Any other flag is an error.
-The rule is exact: a missing field means `null` or `[]`, and nothing else is
-left out. `false`, `0`, `""` and `{}` stay, and so does every item of a list,
-so positions do not change: the ten `baselines` of a task are still ten.
+**Flags.** With 0 the batches together have every field that the single call
+gives, and every item has all of its fields. With `ZAF_MPP_OMIT_EMPTY` (1) a
+field of an object is left out if its value is `null` or `[]`, which makes the
+JSON much shorter. Any other flag is an error. The rule is exact: a field that
+is missing from an item, or a list that is in no batch, means `null` or `[]`,
+and nothing else is left out. `false`, `0`, `""` and `{}` stay, and so does
+every item of a list, so positions do not change: the ten `baselines` of a
+task are still ten.
 
 ```json
 {"id": 1, "name": null, "active": false, "predecessors": [], "baselines": [{"cost": null}, {"cost": 5.0}]}

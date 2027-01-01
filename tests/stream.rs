@@ -195,7 +195,8 @@ fn the_texts_of_corpus_files_are_the_full_output() {
 }
 
 /// Calendars and resources come before the tasks that refer to them, and a
-/// small file is one text.
+/// small file is one text. A list is in a text only if it has items there,
+/// but for the empty lists that the first text has without the flag.
 #[test]
 fn texts_are_in_the_documented_order_and_of_limited_size() {
     assert_eq!(texts(&xer(50), 0).len(), 1);
@@ -211,23 +212,46 @@ fn texts_are_in_the_documented_order_and_of_limited_size() {
             "tasks",
             "assignments",
         ];
+        let counts = &serde_json::from_str::<Value>(&texts[0]).unwrap()["ok"]["counts"];
+        let empty = order.iter().filter(|name| counts[**name] == 0).count();
+        assert!(empty > 0);
         let mut last = 0;
-        for text in &texts {
+        for (number, text) in texts.iter().enumerate() {
             assert!(text.len() < TEXT_BYTES + 10_000, "{}", text.len());
             let text: Value = serde_json::from_str(text).unwrap();
             let mut items = 0;
+            let mut empty_here = 0;
             for (at, name) in order.iter().enumerate() {
                 let Some(list) = text["ok"].get(name).and_then(Value::as_array) else {
                     continue;
                 };
                 items += list.len();
-                if !list.is_empty() {
+                if list.is_empty() {
+                    assert_eq!(counts[name], 0, "{name} has items elsewhere");
+                    empty_here += 1;
+                } else {
                     assert!(at >= last, "{name} came too late");
                     last = at;
                 }
             }
             assert!(items <= 5_000);
+            let has_empty = number == 0 && flags == 0;
+            assert_eq!(empty_here, if has_empty { empty } else { 0 });
         }
+    }
+}
+
+/// Long lists before the tasks fill the first text.
+#[test]
+fn the_first_text_may_have_no_tasks() {
+    let crews: String = (7..5_007).map(|i| format!("%R\t{i}\tCrew\n")).collect();
+    let bytes = String::from_utf8(xer(3)).unwrap();
+    let bytes = bytes.replace("%R\t7\tCrew\n", &crews).into_bytes();
+    check("many resources", &bytes);
+    for flags in MODES {
+        let first: Value = serde_json::from_str(&texts(&bytes, flags)[0]).unwrap();
+        assert!(first["ok"].get("tasks").is_none());
+        assert_eq!(first["ok"]["counts"]["tasks"], 4);
     }
 }
 

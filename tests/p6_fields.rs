@@ -439,6 +439,40 @@ fn pmxml_activity_fields() {
     }
 }
 
+/// P6 can be set to use one count of hours for every calendar.
+#[test]
+fn pmxml_calendar_periods_can_be_switched_off() {
+    let minutes = |flag: &str| {
+        let extra = format!(
+            "<GlobalPreferences><HoursPerDay>8</HoursPerDay><HoursPerWeek>40</HoursPerWeek>\
+             <HoursPerMonth>172</HoursPerMonth>{flag}</GlobalPreferences><Calendar>\
+             <ObjectId>7</ObjectId><Name>Long days</Name><HoursPerDay>10</HoursPerDay>\
+             <HoursPerWeek>50</HoursPerWeek><HoursPerMonth>215</HoursPerMonth></Calendar>\
+             <BaselineProject><ObjectId>60"
+        );
+        let xml = pmxml("", "")
+            .replacen("<BaselineProject><ObjectId>60", &extra, 1)
+            .replace(
+                "<Id>A2</Id>",
+                "<Id>A2</Id><CalendarObjectId>7</CalendarObjectId>",
+            );
+        let project = zaf_mpp::read_pmxml_bytes(xml.as_bytes()).expect("sample reads");
+        let part = task(&project, "Part done");
+        (
+            part.minutes_per_day,
+            part.minutes_per_week,
+            part.minutes_per_month,
+        )
+    };
+    let own = (Some(600), Some(3000), Some(12900));
+    let flag = |v: &str| format!("<UseCalendarTimePeriodsFlag>{v}</UseCalendarTimePeriodsFlag>");
+    assert_eq!(minutes(""), own);
+    assert_eq!(minutes(&flag("1")), own);
+    assert_eq!(minutes(&flag("true")), own);
+    assert_eq!(minutes(&flag("0")), (None, None, None));
+    assert_eq!(minutes(&flag("false")), (None, None, None));
+}
+
 #[test]
 fn pmxml_progress_mode() {
     let element = |v: &str| format!("<OutOfSequenceScheduleType>{v}</OutOfSequenceScheduleType>");

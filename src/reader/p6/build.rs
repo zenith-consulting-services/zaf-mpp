@@ -616,7 +616,8 @@ impl<'a> TaskCalendars<'a> {
                     .unwrap_or_else(|| own.0.saturating_mul(own.2));
                 TaskCalendar {
                     hours: CalendarHours::new(calendar),
-                    periods: (own != project).then_some([own.0, own.1, month]),
+                    periods: (own != project && !data.ignore_calendar_periods)
+                        .then_some([own.0, own.1, month]),
                 }
             });
         }

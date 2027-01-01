@@ -51,6 +51,9 @@ pub(crate) struct P6Data {
     /// Global preferences (PMXML only): hours per day/week/month, week
     /// start day. XER has no global equivalent; the builder falls back to
     /// the default calendar's hour counts.
+    /// Every calendar uses the file's hours per period, not its own (PMXML
+    /// only; an XER file does not say).
+    pub ignore_calendar_periods: bool,
     pub hours_per_day: Option<f64>,
     pub hours_per_week: Option<f64>,
     pub hours_per_month: Option<f64>,

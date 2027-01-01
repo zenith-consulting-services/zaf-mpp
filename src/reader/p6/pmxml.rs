@@ -44,6 +44,10 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
 
     // Global preferences.
     if let Some(prefs) = child(root, "GlobalPreferences") {
+        // `GlobalPreferencesType` in MPXJ's P6 schema classes: whether
+        // calendars have their own hours per period.
+        data.ignore_calendar_periods = child_str(prefs, "UseCalendarTimePeriodsFlag")
+            .is_some_and(|v| matches!(v, "0" | "false"));
         data.hours_per_day = child_f64(prefs, "HoursPerDay");
         data.hours_per_week = child_f64(prefs, "HoursPerWeek");
         data.hours_per_month = child_f64(prefs, "HoursPerMonth");

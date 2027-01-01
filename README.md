@@ -46,9 +46,11 @@ whether an activity has finished.
 A P6 WBS row's `percent_complete` is the duration percent complete of
 Oracle's P6 data dictionary: planned less remaining duration, over planned
 duration, each measured from the first start to the last finish of all the
-work below the row. It is not an average of the activities. One that has
-slipped by more than the row was planned to take puts the row at 0. To
-average progress by planned work, weight activities by `planned_duration`.
+work below the row. It is not an average of the activities. A row is at 0
+when at least as much time remains as was planned. It differs from Oracle's
+formula in two ways: it is also at 0 until an activity has started, and it
+is below 100 until every activity has finished. To average progress by
+planned work, weight activities by `planned_duration`.
 
 Hours become days with `properties.minutes_per_day`, except that a P6
 activity on a calendar with other hours has its own `minutes_per_day`,

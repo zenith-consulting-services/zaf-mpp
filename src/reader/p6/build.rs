@@ -1148,7 +1148,10 @@ fn sum_options(values: &[Option<f64>]) -> Option<f64> {
 /// WBS" (`SummaryPlannedDuration`) and "the total working time from the WBS
 /// remaining start date to the remaining finish date"
 /// (`SummaryRemainingDuration`), where the start is the earliest "of all
-/// activities assigned to the WBS". So no activity type is left out. P6's
+/// activities assigned to the WBS". So no activity type is left out. The
+/// planned dates are the project's current ones, as in the data dictionary,
+/// not its baseline's, where the web services page says "baseline planned
+/// duration" for the percentage (`SummaryDurationPercentComplete`). P6's
 /// schedule percent complete is another measure, of where the data date falls
 /// between the baseline dates, and not of progress. MPXJ has neither for a
 /// WBS row.
@@ -1158,8 +1161,10 @@ struct Progress {
     planned_finish: Option<MppDateTime>,
     remaining_start: Option<MppDateTime>,
     remaining_finish: Option<MppDateTime>,
-    /// Whether there are activities, and whether any has not finished.
+    /// Whether there are activities, whether any has started, and whether
+    /// any has not finished.
     any: bool,
+    started: bool,
     unfinished: bool,
     calendar: SharedCalendar,
 }
@@ -1188,6 +1193,9 @@ impl Progress {
             remaining_start: remaining([a.restart_date, a.early_start_date, a.target_start_date]),
             remaining_finish: remaining([a.reend_date, a.early_end_date, a.target_end_date]),
             any: true,
+            started: finished
+                || a.act_start_date.is_some()
+                || a.status_code.as_deref() == Some("TK_Active"),
             unfinished: !finished,
             calendar: match a.clndr_id.filter(|id| calendars.by_id.contains_key(id)) {
                 Some(id) => SharedCalendar::One(id),
@@ -1204,6 +1212,7 @@ impl Progress {
         self.remaining_start = min_option(self.remaining_start, other.remaining_start);
         self.remaining_finish = max_option(self.remaining_finish, other.remaining_finish);
         self.any |= other.any;
+        self.started |= other.started;
         self.unfinished |= other.unfinished;
         self.calendar = match (self.calendar, other.calendar) {
             (SharedCalendar::Unknown, calendar) | (calendar, SharedCalendar::Unknown) => calendar,
@@ -1212,12 +1221,28 @@ impl Progress {
         };
     }
 
-    /// Duration percent complete, in whole percent. Less than 100 while any
-    /// activity has not finished, where P6's formula gives 100 if only
-    /// milestones are left.
+    /// Duration percent complete, in whole percent. It departs from P6's
+    /// formula in two ways. It is less than 100 while any activity has not
+    /// finished, where the formula gives 100 if only milestones are left. And
+    /// it is 0 until an activity has started, where the formula gives more if
+    /// the remaining dates now span less time than the planned ones.
+    ///
+    /// It is also 0 when the remaining time is not known: an unfinished row
+    /// without remaining dates, or with a start after the finish.
     fn percent_complete(&self, calendars: &TaskCalendars) -> f64 {
         if !self.unfinished {
             return if self.any { 100.0 } else { 0.0 };
+        }
+        if !self.started {
+            return 0.0;
+        }
+        let (Some(remaining_start), Some(remaining_finish)) =
+            (self.remaining_start, self.remaining_finish)
+        else {
+            return 0.0;
+        };
+        if remaining_start > remaining_finish {
+            return 0.0;
         }
         // Ported from `RollupHelper.rollupCalendars`: the calendar all
         // activities share, or the project's default one.
@@ -1233,7 +1258,7 @@ impl Progress {
             _ => 0,
         };
         let planned = seconds(self.planned_start, self.planned_finish) as f64;
-        let remaining = seconds(self.remaining_start, self.remaining_finish) as f64;
+        let remaining = seconds(Some(remaining_start), Some(remaining_finish)) as f64;
         if planned <= 0.0 {
             return 0.0;
         }

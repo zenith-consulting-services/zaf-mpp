@@ -55,8 +55,10 @@
   Oracle's P6 data dictionary defines it: planned less remaining duration,
   over planned duration, each measured from the first start to the last
   finish of all the work below the row. It was an average of the activities
-  by duration. It is a whole number, 0 when more time remains than was
-  planned, and below 100 until every activity has finished.
+  by duration. It is a whole number. A row is at 0 when at least as much
+  time remains as was planned. Unlike in Oracle's formula it is also at 0
+  until an activity has started, and below 100 until every activity has
+  finished.
 - P6: an activity measured by units that has no actual units is at 0%, even
   when it has finished, as in MPXJ.
 - XER: a started activity's `actual_duration` is the working time from its

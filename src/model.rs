@@ -233,7 +233,11 @@ pub struct Task {
     /// duration, over planned duration. Those are the working time from the
     /// earliest planned start to the latest planned finish below it, and from
     /// the earliest remaining start to the latest remaining finish. It is not
-    /// an average of the activities, and can be 0 when work has slipped.
+    /// an average of the activities. The planned dates are the project's
+    /// current ones, not its baseline's, which Oracle's web services page
+    /// words differently. The row is at 0 when at least as much time remains
+    /// as was planned, and, unlike in P6's formula, until an activity has
+    /// started; and it is below 100 until every activity has finished.
     pub percent_complete: f64,
     /// Planned duration of a P6 activity, which P6 Professional calls original
     /// duration. It does not change as work goes on, where

@@ -306,13 +306,25 @@ fn wbs_percent_complete_is_measured_across_the_row() {
     assert_eq!(percent(&[seven, done.clone()]), 70.0);
     // A level of effort counts like any other activity.
     let effort = left("2023-04-10 08:00", "2023-04-14 16:00") + "|task_type=TT_LOE";
-    assert_eq!(percent(&[three_days, effort]), 50.0);
+    assert_eq!(percent(&[three_days.clone(), effort]), 50.0);
     // More to go than was planned.
     let slipped = left("2023-04-17 08:00", "2023-06-30 16:00");
     assert_eq!(percent(&[done.clone(), slipped]), 0.0);
     // Not started, without remaining dates.
     let waiting = format!("{TWO_WEEKS}|status_code=TK_NotStart");
     assert_eq!(percent(&[waiting]), 0.0);
+
+    // Nothing has started, so nothing is complete, although the work now
+    // spans less time than planned.
+    let sooner = three_days.replace("TK_Active", "TK_NotStart");
+    assert_eq!(percent(std::slice::from_ref(&sooner)), 0.0);
+    assert_eq!(percent(&[sooner, done.clone()]), 70.0);
+
+    // Work is left and its dates do not say how much.
+    let undated = "clndr_id=500|status_code=TK_NotStart|remain_drtn_hr_cnt=80".to_string();
+    assert_eq!(percent(&[done.clone(), undated]), 0.0);
+    let reversed = left("2023-04-14 16:00", "2023-04-12 08:00");
+    assert_eq!(percent(&[done.clone(), reversed]), 0.0);
 
     // 100% is for finished work: not with a quarter of an hour to go, nor
     // with a milestone to go.

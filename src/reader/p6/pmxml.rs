@@ -211,10 +211,9 @@ fn parse_project(data: &mut P6Data, project: Node) {
         total_float_type: TotalFloatType::from_xml(
             options.and_then(|o| child_str(o, "ComputeTotalFloatType")),
         ),
-        // As in MPXJ, schedule options without this mean that it is not
-        // known, whatever the project's own element says. Float is then
-        // calculated as MPXJ does.
-        lag_calendar: child_str(options.unwrap_or(project), "RelationshipLagCalendar")
+        lag_calendar: option("RelationshipLagCalendar").map(lag_calendar_from_xml),
+        // In MPXJ, schedule options without this hide the project's own.
+        float_lag_calendar: child_str(options.unwrap_or(project), "RelationshipLagCalendar")
             .map(lag_calendar_from_xml),
         start_to_start_lag_from: option("StartToStartLagCalculationType")
             .map(start_to_start_lag_from),

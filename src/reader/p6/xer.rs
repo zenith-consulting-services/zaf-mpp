@@ -297,6 +297,10 @@ columns!(ActivityKeyColumns {
     proj_id,
     wbs_id,
     task_code,
+});
+
+// In the order of `UNREAD_DATES`.
+columns!(UnreadDateColumns {
     expect_end_date,
     suspend_date,
     resume_date,
@@ -581,6 +585,7 @@ fn parse(text: &str) -> MppResult<P6Data<'_>> {
                 .is_some_and(|t| t.trim().eq_ignore_ascii_case("CT_DrivPath")),
             total_float_type: TotalFloatType::default(),
             lag_calendar: options.lag_calendar,
+            float_lag_calendar: None,
             start_to_start_lag_from: options.start_to_start_lag_from,
             clndr_id: row.i32(c.clndr_id),
             wbs_code_separator: row.string(c.name_sep_char),
@@ -641,11 +646,7 @@ fn parse(text: &str) -> MppResult<P6Data<'_>> {
         });
     });
 
-    data.activity_rows = Some(ActivityRows::new(
-        take_table("task"),
-        separators,
-        &mut data.unread,
-    ));
+    data.activity_rows = Some(ActivityRows::new(take_table("task"), separators));
 
     let table = take_table("taskpred");
     let c = RelationColumns::of(&table);
@@ -751,6 +752,28 @@ fn parse(text: &str) -> MppResult<P6Data<'_>> {
     Ok(data)
 }
 
+/// Counts of the dates that are not read, by [`UNREAD_DATES`].
+#[derive(Debug)]
+struct UnreadDates {
+    columns: UnreadDateColumns,
+    counts: [usize; UNREAD_DATES.len()],
+    /// Whether each row of the table has been counted.
+    counted: Vec<bool>,
+}
+
+impl UnreadDates {
+    fn count(&mut self, index: usize, row: &Row) {
+        if std::mem::replace(&mut self.counted[index], true) {
+            return;
+        }
+        let c = &self.columns;
+        let columns = [c.expect_end_date, c.suspend_date, c.resume_date];
+        for (count, column) in self.counts.iter_mut().zip(columns) {
+            *count += usize::from(row.str(column).is_some());
+        }
+    }
+}
+
 /// The TASK table, with what places each activity already read.
 #[derive(Debug)]
 pub(crate) struct ActivityRows<'a> {
@@ -760,17 +783,17 @@ pub(crate) struct ActivityRows<'a> {
     columns: ActivityColumns,
     width: usize,
     separators: Separators,
+    unread_dates: UnreadDates,
     /// The fields of the row being read.
     fields: Vec<Cow<'a, str>>,
 }
 
 impl<'a> ActivityRows<'a> {
-    fn new(table: Table<'a>, separators: Separators, unread: &mut UnreadCounts) -> Self {
+    fn new(table: Table<'a>, separators: Separators) -> Self {
         let c = ActivityKeyColumns::of(&table);
         let mut keys = Vec::new();
         table.reserve(&mut keys);
         let mut index = 0;
-        let mut dates = [0; UNREAD_DATES.len()];
         table.for_each_row(c.width(), separators, |row| {
             if let Some(task_id) = row.i32(c.task_id) {
                 keys.push(ActivityKey {
@@ -780,24 +803,44 @@ impl<'a> ActivityRows<'a> {
                     task_code: row.string(c.task_code),
                     index,
                 });
-                let columns = [c.expect_end_date, c.suspend_date, c.resume_date];
-                for (count, column) in dates.iter_mut().zip(columns) {
-                    *count += usize::from(row.str(column).is_some());
-                }
             }
             index += 1;
         });
-        for (what, count) in UNREAD_DATES.into_iter().zip(dates) {
-            unread.add(what, count);
-        }
         let columns = ActivityColumns::of(&table);
+        let unread_dates = UnreadDates {
+            columns: UnreadDateColumns::of(&table),
+            counts: [0; UNREAD_DATES.len()],
+            counted: vec![false; table.rows.len()],
+        };
         ActivityRows {
             keys,
             table,
-            width: columns.width(),
+            width: columns.width().max(unread_dates.columns.width()),
+            unread_dates,
             columns,
             separators,
             fields: Vec::new(),
+        }
+    }
+
+    /// Add the dates that are not read to `unread`, for every activity in the
+    /// file. Most were counted by [`read`](Self::read), which splits the whole
+    /// row anyway; those of other projects are not read.
+    pub(crate) fn count_unread_dates(mut self, keys: &[ActivityKey], unread: &mut UnreadCounts) {
+        let width = self.unread_dates.columns.width();
+        for key in keys {
+            if self.unread_dates.counted[key.index] {
+                continue;
+            }
+            split_fields(self.table.rows[key.index], width, &mut self.fields);
+            let row = Row {
+                fields: &self.fields,
+                separators: self.separators,
+            };
+            self.unread_dates.count(key.index, &row);
+        }
+        for (what, count) in UNREAD_DATES.into_iter().zip(self.unread_dates.counts) {
+            unread.add(what, count);
         }
     }
 
@@ -808,6 +851,7 @@ impl<'a> ActivityRows<'a> {
             fields: &self.fields,
             separators: self.separators,
         };
+        self.unread_dates.count(key.index, &row);
         let c = &self.columns;
         P6Activity {
             task_id: key.task_id,

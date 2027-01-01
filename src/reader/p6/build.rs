@@ -509,6 +509,10 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
         });
     }
 
+    if let Some(rows) = rows {
+        rows.count_unread_dates(&activities, &mut unread);
+    }
+
     Ok(Project {
         properties,
         calendars,

@@ -137,6 +137,9 @@ pub(crate) struct P6Project<'a> {
     pub total_float_type: TotalFloatType,
     /// Calendar for relationship lag (PMXML only).
     pub lag_calendar: Option<LagCalendar>,
+    /// The lag calendar to calculate float with (PMXML only), so that float
+    /// is the same as in MPXJ.
+    pub float_lag_calendar: Option<LagCalendar>,
     pub start_to_start_lag_from: Option<StartToStartLagFrom>,
     pub clndr_id: Option<i32>,
     pub wbs_code_separator: Option<Cow<'a, str>>,

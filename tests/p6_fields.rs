@@ -535,9 +535,9 @@ fn what_is_not_read_is_counted() {
             ("activity code assignments", 2),
             ("user field values", 1),
             ("steps", 3),
+            ("links to missing activities", 1),
             ("suspend dates", 1),
             ("resume dates", 1),
-            ("links to missing activities", 1),
         ]
     );
 }
@@ -871,9 +871,12 @@ fn pmxml_lag_options() {
     let both = calendar("24 Hour Calendar") + &in_options(calendar("Successor Activity Calendar"));
     assert_eq!(lag(&both), (Some(LagCalendar::Successor), None));
     assert_eq!(lag(""), (None, None));
-    // As in MPXJ, options without the calendar leave it unknown.
+    // Options that do not say leave the project's own element.
     let options_without = calendar("24 Hour Calendar") + &in_options(String::new());
-    assert_eq!(lag(&options_without), (None, None));
+    assert_eq!(
+        lag(&options_without),
+        (Some(LagCalendar::TwentyFourHour), None)
+    );
 }
 
 #[test]

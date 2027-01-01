@@ -331,7 +331,7 @@ impl<'a> Calculator<'a> {
         }
         let (from, mut to) = (from?, to?);
         if lag != 0.0 {
-            let calendar = match project.and_then(|p| p.lag_calendar) {
+            let calendar = match project.and_then(|p| p.float_lag_calendar) {
                 // As in MPXJ when the file does not say.
                 None | Some(LagCalendar::Predecessor | LagCalendar::Unknown) => {
                     self.calendar(predecessor, project)?

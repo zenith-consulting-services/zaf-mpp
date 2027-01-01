@@ -70,6 +70,8 @@
 - The limit on MPP custom field text, 16 times the size of the file plus 1
   MiB, now also counts the names of MPP calendar exceptions, and limits the
   names in `other_projects` and `external_links`: `output_too_large`.
+- MPP: calendars that share one exception record each get a copy. Each copy
+  counts as 256 bytes towards the same limit: `output_too_large`.
 
 ## 0.5.1
 

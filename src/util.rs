@@ -9,6 +9,7 @@
 //! 00:00:00. Dates are stored as a count of days since this epoch, times as
 //! tenths of a minute since midnight.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::time::Duration as StdDuration;
 
@@ -459,11 +460,18 @@ pub fn get_unicode_string(data: &[u8], offset: usize) -> String {
     if len == 0 {
         return String::new();
     }
-    let units: Vec<u16> = data[offset..offset + len]
+    utf16_le_text(&data[offset..offset + len])
+}
+
+/// UTF-16LE text, with U+FFFD for each unpaired surrogate.
+fn utf16_le_text(data: &[u8]) -> String {
+    let units = data
         .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
-        .collect();
-    String::from_utf16_lossy(&units)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]));
+    // Exact for ASCII, which most text is.
+    let mut text = String::with_capacity(units.len());
+    text.extend(char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)));
+    text
 }
 
 /// Ported from `MPPUtility.getUnicodeString(byte[], int, int)`: as above,
@@ -476,27 +484,23 @@ pub fn get_unicode_string_max(data: &[u8], offset: usize, max_length: usize) -> 
     if len == 0 {
         return String::new();
     }
-    let units: Vec<u16> = data[offset..offset + len]
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
-        .collect();
-    String::from_utf16_lossy(&units)
+    utf16_le_text(&data[offset..offset + len])
 }
 
 /// Ported from `MPPUtility.getString`: single byte characters, nul or
 /// end-of-array terminated.
 pub fn get_string(data: &[u8], offset: usize) -> String {
-    let mut result = String::new();
-    let mut i = offset;
-    while i < data.len() {
-        let c = data[i];
-        if c == 0 {
-            break;
-        }
-        result.push(c as char);
-        i += 1;
+    latin1_text(data.get(offset..).unwrap_or_default()).into_owned()
+}
+
+/// As [`get_string`] from the start of `data`, borrowed if it is ASCII.
+pub(crate) fn latin1_text(data: &[u8]) -> Cow<'_, str> {
+    let end = data.iter().position(|&b| b == 0).unwrap_or(data.len());
+    let data = &data[..end];
+    match std::str::from_utf8(data) {
+        Ok(text) if text.is_ascii() => Cow::Borrowed(text),
+        _ => data.iter().map(|&b| b as char).collect(),
     }
-    result
 }
 
 /// MppDuration time units, matching the subset of MPXJ's `TimeUnit` enum this

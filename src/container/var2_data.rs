@@ -124,10 +124,6 @@ impl<'a> EntityVars<'_, 'a> {
         decode_unicode_string(self.byte_array(field_type))
     }
 
-    pub fn string(&self, field_type: i32) -> Option<String> {
-        decode_string(self.byte_array(field_type))
-    }
-
     pub fn timestamp(&self, field_type: i32) -> Option<MppDateTime> {
         decode_timestamp(self.byte_array(field_type))
     }

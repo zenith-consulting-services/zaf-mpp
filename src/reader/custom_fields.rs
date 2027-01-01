@@ -146,9 +146,13 @@ pub(super) fn wanted() -> Vec<i32> {
     ids
 }
 
+/// A field's name: "Text" and 1 for "Text1".
+#[derive(Clone, Copy)]
+struct FieldName(&'static str, usize);
+
 /// One field to read, with its location resolved through the field map.
 struct FieldSpec {
-    name: String,
+    name: FieldName,
     alias: Option<String>,
     kind: Kind,
     location: Location,
@@ -159,7 +163,7 @@ struct FieldSpec {
 /// One named field with no value location of its own (a flag or an
 /// outline code).
 struct Named {
-    name: String,
+    name: FieldName,
     alias: Option<String>,
 }
 
@@ -218,7 +222,7 @@ impl<'a> TaskCustomFields<'a> {
                     field_map.location(units_id, Location::Var { key: units_id })
                 });
                 fields.push(FieldSpec {
-                    name: format!("{prefix}{}", i + 1),
+                    name: FieldName(prefix, i + 1),
                     alias: alias(legacy_id),
                     kind,
                     location: field_map.location(legacy_id, Location::Var { key: legacy_id }),
@@ -233,7 +237,7 @@ impl<'a> TaskCustomFields<'a> {
             .enumerate()
             .map(|(i, (&legacy_id, bit))| {
                 let named = Named {
-                    name: format!("Flag{}", i + 1),
+                    name: FieldName("Flag", i + 1),
                     alias: alias(legacy_id),
                 };
                 (named, bit)
@@ -246,7 +250,7 @@ impl<'a> TaskCustomFields<'a> {
             .map(|(i, &legacy_id)| {
                 let index_id = legacy_id + 1;
                 let named = Named {
-                    name: format!("Outline Code{}", i + 1),
+                    name: FieldName("Outline Code", i + 1),
                     alias: alias(legacy_id),
                 };
                 (
@@ -279,32 +283,33 @@ impl<'a> TaskCustomFields<'a> {
         meta: &[u8],
     ) -> MppResult<Vec<CustomField>> {
         let mut out = Vec::new();
-        let mut push = |name: &str, alias: &Option<String>, value: CustomFieldValue| {
-            let text = match &value {
-                CustomFieldValue::Text(s) | CustomFieldValue::OutlineCode(s) => s.len(),
-                _ => 0,
+        let mut push =
+            |FieldName(kind, number), alias: &Option<String>, value: CustomFieldValue| {
+                let text = match &value {
+                    CustomFieldValue::Text(s) | CustomFieldValue::OutlineCode(s) => s.len(),
+                    _ => 0,
+                };
+                self.budget.charge(TEXT, text)?;
+                self.budget
+                    .charge(TEXT, alias.as_ref().map_or(0, String::len))?;
+                out.push(CustomField {
+                    field: format!("{kind}{number}"),
+                    alias: alias.clone(),
+                    value,
+                });
+                MppResult::Ok(())
             };
-            self.budget.charge(TEXT, text)?;
-            self.budget
-                .charge(TEXT, alias.as_ref().map_or(0, String::len))?;
-            out.push(CustomField {
-                field: name.to_string(),
-                alias: alias.clone(),
-                value,
-            });
-            MppResult::Ok(())
-        };
 
         for spec in &self.fields {
             if let Some(value) = self.value(spec, vars, data, data2) {
-                push(&spec.name, &spec.alias, value)?;
+                push(spec.name, &spec.alias, value)?;
             }
         }
 
         // `MppBitFlag.setValue`.
         for (named, (offset, mask)) in &self.flags {
             if get_int(meta, *offset) & mask != 0 {
-                push(&named.name, &named.alias, CustomFieldValue::Flag(true))?;
+                push(named.name, &named.alias, CustomFieldValue::Flag(true))?;
             }
         }
 
@@ -317,7 +322,7 @@ impl<'a> TaskCustomFields<'a> {
             };
             if let Some(path) = self.values.outline_code(bytes, &self.budget)? {
                 push(
-                    &named.name,
+                    named.name,
                     &named.alias,
                     CustomFieldValue::OutlineCode(path),
                 )?;

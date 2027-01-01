@@ -48,8 +48,8 @@ use crate::reader::depth::{charge_wbs_text, TextBudget, MAX_OUTLINE_DEPTH};
 use crate::reader::recurrence::{expand, Recurrence, MAX_RECURRING_DAYS};
 use crate::util::{
     get_date, get_double, get_duration_millis, get_duration_time_units, get_guid, get_int,
-    get_short, get_time_seconds, get_timestamp, get_unicode_string, DurationScale, MppDuration,
-    TimeUnit,
+    get_short, get_time_seconds, get_timestamp, get_unicode_string, latin1_text, DurationScale,
+    MppDuration, TimeUnit,
 };
 
 const PROJECT_DIR: &str = "/   114";
@@ -1371,7 +1371,9 @@ fn read_tasks(
         ));
         let actual_finish =
             get_timestamp(pick(data, data2, actual_finish_block), actual_finish_off);
-        let notes = vars.string(notes_key).map(|s| crate::rtf::strip(&s));
+        let notes = vars
+            .byte_array(notes_key)
+            .map(|v| crate::rtf::strip(&latin1_text(v)));
 
         let early_finish = get_timestamp(pick(data, data2, early_finish_block), early_finish_off);
         let late_start = get_timestamp(pick(data, data2, late_start_block), late_start_off);
@@ -1546,7 +1548,8 @@ fn link_hierarchy(tasks: &mut [Task]) {
     for task in tasks.iter_mut() {
         task.summary = parents.binary_search(&task.unique_id).is_ok();
     }
-    tasks.sort_by_key(|t| t.id);
+    // Sorts a list of the IDs, then moves each task once: they are large.
+    tasks.sort_by_cached_key(|t| t.id);
 }
 
 /// Ported from `Task.generateWBS`: real MPP files rarely store an explicit

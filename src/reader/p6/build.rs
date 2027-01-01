@@ -317,6 +317,21 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
         .map(|(i, t)| (t.unique_id, i))
         .collect();
 
+    // Room for each task's predecessors, which most have one or two of.
+    let mut predecessors = vec![0u32; tasks.len()];
+    let task_of = |id: i32| task_index.get(activity_uid.get(&id)?).copied();
+    for r in &data.relations {
+        if let (Some(task), true) = (
+            task_of(r.task_id),
+            activity_uid.contains_key(&r.pred_task_id),
+        ) {
+            predecessors[task] += 1;
+        }
+    }
+    for (task, count) in tasks.iter_mut().zip(predecessors) {
+        task.predecessors.reserve_exact(count as usize);
+    }
+
     // ---- Relations -----------------------------------------------------
     let mut synthetic_relation_id = 1;
     let mut external_links = ExternalLinks::new(&data, proj_id, &text);

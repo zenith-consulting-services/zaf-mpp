@@ -190,6 +190,15 @@ impl<'a> Table<'a> {
         index.map_or(usize::MAX, |i| i + 1)
     }
 
+    /// Make room in `items` for one from each row. Rows too short to be real
+    /// ones are not all counted: an item can take far more memory than they
+    /// do.
+    fn reserve<T>(&self, items: &mut Vec<T>) {
+        const SHORTEST: usize = 32;
+        let length: usize = self.rows.iter().map(|row| row.len()).sum();
+        items.reserve_exact(self.rows.len().min(length / SHORTEST));
+    }
+
     fn for_each_row(&self, separators: Separators, mut read: impl FnMut(&Row<'_, 'a>)) {
         let mut fields = Vec::with_capacity(self.header.len());
         for line in &self.rows {
@@ -573,6 +582,7 @@ fn parse(text: &str) -> MppResult<P6Data<'_>> {
 
     let table = take_table("projwbs");
     let c = WbsColumns::of(&table);
+    table.reserve(&mut data.wbs);
     table.for_each_row(separators, |row| {
         let Some(wbs_id) = row.i32(c.wbs_id) else {
             return;
@@ -589,6 +599,7 @@ fn parse(text: &str) -> MppResult<P6Data<'_>> {
 
     let table = take_table("task");
     let c = ActivityColumns::of(&table);
+    table.reserve(&mut data.activities);
     table.for_each_row(separators, |row| {
         let Some(task_id) = row.i32(c.task_id) else {
             return;
@@ -647,6 +658,7 @@ fn parse(text: &str) -> MppResult<P6Data<'_>> {
 
     let table = take_table("taskpred");
     let c = RelationColumns::of(&table);
+    table.reserve(&mut data.relations);
     table.for_each_row(separators, |row| {
         let (Some(task_id), Some(pred_task_id)) = (row.i32(c.task_id), row.i32(c.pred_task_id))
         else {
@@ -666,6 +678,7 @@ fn parse(text: &str) -> MppResult<P6Data<'_>> {
 
     let table = take_table("rsrc");
     let c = ResourceColumns::of(&table);
+    table.reserve(&mut data.resources);
     table.for_each_row(separators, |row| {
         let Some(rsrc_id) = row.i32(c.rsrc_id) else {
             return;
@@ -717,6 +730,7 @@ fn parse(text: &str) -> MppResult<P6Data<'_>> {
 
     let table = take_table("taskrsrc");
     let c = AssignmentColumns::of(&table);
+    table.reserve(&mut data.assignments);
     table.for_each_row(separators, |row| {
         let (Some(taskrsrc_id), Some(task_id)) = (row.i32(c.taskrsrc_id), row.i32(c.task_id))
         else {

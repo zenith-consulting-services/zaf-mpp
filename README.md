@@ -60,6 +60,9 @@ then empty; an XER file does not say.
 
 What a file has and this crate does not read is counted in `unread`, where
 it can be, for example `{"what": "user field values", "count": 12}`.
+Show a warning for "calendars that could not be read" (XER): those calendars
+lack working times or exceptions, so durations worked out from them can be
+wrong.
 
 P6 usually leaves float out of a PMXML file. It is then calculated from
 the remaining early and late dates in the file, as MPXJ does. Nothing is
@@ -154,6 +157,9 @@ large or hostile input can still need a lot of memory. For that reason,
 a host that handles untrusted files should parse them in a separate
 process, so running out of memory ends only that process (which can
 also enforce a time limit).
+
+Only the C interface (`src/ffi.rs`) uses `unsafe`; the compiler refuses it
+in the rest of the library.
 
 **WebAssembly.** `scripts/build-wasm.sh` builds `target/wasm/zaf_mpp.wasm`
 (no wasm-bindgen; it imports nothing, so instantiate it with an empty

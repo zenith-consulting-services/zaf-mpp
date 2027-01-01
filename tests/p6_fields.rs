@@ -541,6 +541,17 @@ fn xer_calendars_that_could_not_be_read_are_counted() {
         // The list of days has no name, or is a level further down.
         format!("(0##()({}{exceptions}))", days.replace("DaysOfWeek", "")),
         format!("(0##()((0##()({days}{exceptions}))))"),
+        // The list of exceptions has no name, or another one.
+        format!("(0##()({days}{}))", exceptions.replace("Exceptions", "")),
+        format!(
+            "(0##()({days}{}))",
+            exceptions.replace("Exceptions", "Other")
+        ),
+        // Exceptions given twice, and apart from the days.
+        format!("(0##()({days}{exceptions}{exceptions}))"),
+        format!("(0##()({days}))(0##()({exceptions}))"),
+        format!("(0##()({exceptions}))(0##()({days}))"),
+        format!("(0##()({days})){exceptions}"),
         // A day, a time and a date that are not one.
         format!("(0##()({}))", days.replace("##7()", "##()")),
         format!("(0##()({}))", days.replacen("17:00", "5 o'clock", 1)),
@@ -559,6 +570,8 @@ fn xer_calendars_that_could_not_be_read_are_counted() {
         "(0##CalendarData()())".to_string(),
         "(0##()((0##VIEW(ShowTotal#Y)())(0##Exceptions()())))".to_string(),
         format!("(0##()({exceptions}))"),
+        format!("(0##()({days}{exceptions})) text"),
+        format!("(0##()({days}))(0##()((0##Exceptions()())))"),
         format!("(0##()({}))", days.replacen("(s#07:00#f#17:00)", "()", 1)),
     ] {
         assert!(read_calendar(&data).unread.is_empty(), "{data}");

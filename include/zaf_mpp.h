@@ -2,7 +2,7 @@
  * Part of zaf-mpp. Licensed under the GNU Lesser General Public License,
  * version 2.1 or later.
  *
- * C interface of zaf-mpp, ABI version 1. The same functions are exported by
+ * C interface of zaf-mpp, ABI version 2. The same functions are exported by
  * the native library (libzaf_mpp.dylib, libzaf_mpp.so, zaf_mpp.dll) and by
  * zaf_mpp.wasm, where every pointer is a 32-bit offset into the module's
  * exported `memory` and size_t is 32 bits. src/ffi.rs is the implementation
@@ -31,7 +31,14 @@
  * which XER and PMXML text can carry) is written as null, so decode every
  * number as "number or null". New project fields and new error kinds may
  * be added without changing the ABI version: ignore unknown fields and
- * treat an unknown kind as a failed parse. Anything else that changes increments the ABI version.
+ * treat an unknown kind as a failed parse. Anything else that changes
+ * increments the ABI version.
+ *
+ * Version 2 has the same functions and result shapes as version 1, but two P6
+ * fields changed meaning: a task's percent_complete follows the activity's
+ * percent complete type (it was always duration percent complete), and for
+ * PMXML its baseline is the project's current baseline when the file has it
+ * (it was always the planned dates).
  *
  * Handled safely: input NULL with len 0 (an empty file); input NULL with
  * len > 0, or len > PTRDIFF_MAX (invalid_argument, the pointer is not read);
@@ -51,9 +58,12 @@
  * builds; an unoptimised (debug) build needs considerably more stack per
  * level. The WBS codes built for one file total at most 64 MiB
  * (output_too_large past it); a P6 WBS separator is used in full ("." if the
- * project's setting is empty) and counts towards that total. The text and
- * aliases of MPP custom fields total at most 16 times the file's size plus
- * 1 MiB (output_too_large past it). PMXML with more
+ * project's setting is empty) and counts towards that total. Other text
+ * that is stored once and repeated in the output (MPP custom fields and
+ * calendar exception names, and the names in other_projects and
+ * external_links) totals at most 16 times the file's size plus 1 MiB
+ * (output_too_large past it). The repeating calendar exceptions of an MPP
+ * file fall on at most 1,000,000 days in total (corrupt past it). PMXML with more
  * than 128 XML namespace declarations in scope at one element, or more than
  * 1024 attributes on one, returns corrupt. P6 dates outside the years 1000 to
  * 9999 are read as missing.
@@ -86,13 +96,13 @@
 extern "C" {
 #endif
 
-#define ZAF_MPP_ABI_VERSION 1u
+#define ZAF_MPP_ABI_VERSION 2u
 
 /* The library's interface version. Check it before any other call and refuse
  * a library that does not report the version you were built for. */
 uint32_t zaf_mpp_abi_version(void);
 
-/* The library's crate version, for example "0.5.1". Static: do not free or
+/* The library's crate version, for example "0.6.0". Static: do not free or
  * modify it. */
 const char *zaf_mpp_version(void);
 

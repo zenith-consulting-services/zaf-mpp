@@ -19,17 +19,39 @@ Formats:
 
 Every format parses into the same `Project` model, so consumers are
 format-agnostic. A P6 export containing several projects yields the first
-exported one that has activities, or the first exported one when none has
-(cross-project relations are dropped). MPXJ's `read` returns the first
-exported project even when it has no activities.
+exported one that has activities, or the first exported one when none has.
+MPXJ's `read` returns the first exported project even when it has no
+activities. The other projects are listed in `other_projects`, and links
+between them and the one read in `external_links`.
 
 In scope: project properties, task hierarchy and scheduling fields
 (dates, duration, work, percent complete, milestones, constraints, manual
 vs auto scheduling, critical path and slack), task dependencies with lag,
-resources, resource assignments, baselines 0 through 10 (for P6, baseline
-0 is populated from the planned/"target" values, matching MPXJ's
-planned-attributes baseline strategy), calendar working time
-including exceptions, and MPP14 task custom fields.
+resources, resource assignments, baselines 0 through 10, calendar working
+time including exceptions, deadlines and inactive tasks (MPP14), and MPP14
+task custom fields. For P6 also Activity ID and type, secondary constraint,
+"must finish by" and how out-of-sequence progress is scheduled.
+
+`properties.baseline_source` says what baseline 0 is: `Baseline`, saved in
+a Microsoft Project file; `BaselineProject`, the project's current baseline
+from a PMXML export that includes it; or `PlannedDates`, the activities' own
+planned ("target") values, when a P6 file has no baseline. An XER file never
+has one. Planned dates are not an agreed baseline.
+
+A P6 activity's `percent_complete` is the one its percent complete type
+chooses: duration, physical or units. By units, an activity with no actual
+units is at 0%, even when it has finished, and the WBS rows above it then
+stay below 100%. Use `actual_finish` to tell whether an activity has
+finished.
+
+Hours become days with `properties.minutes_per_day`, except that a P6
+activity on a calendar with other hours has its own `minutes_per_day`,
+`minutes_per_week` and `minutes_per_month`. P6 has a setting that makes
+every calendar use the same hours. A PMXML file says so, and the three are
+then empty; an XER file does not say.
+
+What a file has and this crate does not read is counted in `unread`, where
+it can be, for example `{"what": "user field values", "count": 12}`.
 
 P6 usually leaves float out of a PMXML file. It is then calculated from
 the remaining early and late dates in the file, as MPXJ does. Nothing is
@@ -76,7 +98,7 @@ pointer, are in [`include/zaf_mpp.h`](include/zaf_mpp.h); the rustdoc on
 
 | Export | Purpose |
 |---|---|
-| `zaf_mpp_abi_version()` | Interface version, currently 1. Check it first and refuse a library with a version you were not built for. |
+| `zaf_mpp_abi_version()` | Interface version, currently 2. Check it first and refuse a library with a version you were not built for. |
 | `zaf_mpp_version()` | Crate version string, static, never freed. |
 | `zaf_mpp_parse_project(bytes, len)` | Parse MPP14, XER or PMXML bytes, format detected from content. |
 | `zaf_mpp_parse(bytes, len)` | MPP14 only, kept for existing callers. |
@@ -109,9 +131,12 @@ unoptimised (debug) build needs considerably more stack per level. The
 WBS codes built for one file total at most `MAX_WBS_TEXT_BYTES` (64
 MiB), past which the error kind is `output_too_large`, and a P6 WBS
 separator is used in full (`.` if the project's setting is empty) and
-counts towards that total. The text and aliases of MPP custom fields
-total at most 16 times the file's size plus 1 MiB, past which the error
-kind is `output_too_large` too. PMXML with more than 128 XML namespace
+counts towards that total. Other text that is stored once and repeated in
+the output (MPP custom fields and calendar exception names, and the names
+in `other_projects` and `external_links`) totals at most 16 times the
+file's size plus 1 MiB, past which the error kind is `output_too_large`
+too. Repeating calendar exceptions in an MPP
+file give at most 1,000,000 days, past which it is `corrupt`. PMXML with more than 128 XML namespace
 declarations in scope at one element, or more than 1024 attributes on
 one, is refused with an error of kind `corrupt`. P6 dates outside the
 years 1000 to 9999 are read as missing.

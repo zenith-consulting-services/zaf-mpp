@@ -34,18 +34,20 @@ fn task_by_name<'a>(project: &'a Project, name: &str) -> &'a zaf_mpp::model::Tas
 
 /// Ported from `TaskPercentCompleteTest.testPrimaveraPercentComplete`
 /// (src/test/java/org/mpxj/junit/task/TaskPercentCompleteTest.java): the
-/// four "Duration N%" activities must report N as their duration percent
-/// complete. (The Physical/Units rows exercise percent-complete fields
-/// this crate does not model.)
-fn assert_duration_percent_complete(project: &Project) {
-    for expected in [0.0, 25.0, 75.0, 100.0] {
-        let task = task_by_name(project, &format!("Duration {expected}%"));
-        assert!(
-            (task.percent_complete - expected).abs() < 1e-9,
-            "{}: expected {expected}, got {}",
-            task.name.as_deref().unwrap(),
-            task.percent_complete
-        );
+/// activities are named after their percent complete type and value, such as
+/// "Units 25%", and percent complete must be that value.
+fn assert_percent_complete_by_type(project: &Project) {
+    use zaf_mpp::model::PercentCompleteType::*;
+    for (name, kind) in [
+        ("Duration", Duration),
+        ("Physical", Physical),
+        ("Units", Units),
+    ] {
+        for expected in [0.0, 25.0, 75.0, 100.0] {
+            let task = task_by_name(project, &format!("{name} {expected}%"));
+            assert_eq!(task.percent_complete, expected, "{name} {expected}%");
+            assert_eq!(task.percent_complete_type, Some(kind));
+        }
     }
 }
 
@@ -55,7 +57,7 @@ fn xer_percent_complete() {
         return;
     };
     let project = zaf_mpp::read_xer(&path).expect("parse percent-complete-8.4.xer");
-    assert_duration_percent_complete(&project);
+    assert_percent_complete_by_type(&project);
 
     // 12 activities under the project WBS root.
     assert_eq!(project.tasks.iter().filter(|t| !t.summary).count(), 12);
@@ -69,7 +71,7 @@ fn pmxml_percent_complete() {
         return;
     };
     let project = zaf_mpp::read_pmxml(&path).expect("parse percent-complete-8.4.pmxml");
-    assert_duration_percent_complete(&project);
+    assert_percent_complete_by_type(&project);
     assert_eq!(project.tasks.iter().filter(|t| !t.summary).count(), 12);
 }
 
@@ -94,6 +96,24 @@ fn xer_and_pmxml_agree_on_percent_complete_fixture() {
             "{name}: percent complete differs (xer {}, pmxml {})",
             xer_task.percent_complete,
             pmxml_task.percent_complete
+        );
+        assert_eq!(xer_task.activity_id, pmxml_task.activity_id, "{name}");
+        assert_eq!(xer_task.activity_type, pmxml_task.activity_type, "{name}");
+        assert_eq!(
+            xer_task.remaining_duration.map(|d| d.value),
+            pmxml_task.remaining_duration.map(|d| d.value),
+            "{name}: remaining duration differs"
+        );
+        // P6 writes these in PMXML; for XER they are measured.
+        assert_eq!(
+            xer_task.actual_duration.map(|d| d.value),
+            pmxml_task.actual_duration.map(|d| d.value),
+            "{name}: actual duration differs"
+        );
+        assert_eq!(
+            xer_task.duration.map(|d| d.value),
+            pmxml_task.duration.map(|d| d.value),
+            "{name}: duration differs"
         );
         assert_eq!(
             xer_task.milestone, pmxml_task.milestone,

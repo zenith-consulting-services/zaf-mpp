@@ -17,6 +17,54 @@ pub struct Project {
     pub tasks: Vec<Task>,
     pub resources: Vec<Resource>,
     pub assignments: Vec<Assignment>,
+    /// Projects in the file other than the one read (P6 only).
+    pub other_projects: Vec<OtherProject>,
+    /// Links between a task and an activity in another project (P6 only).
+    /// They are not in [`Task::predecessors`].
+    pub external_links: Vec<ExternalLink>,
+    /// What the reader saw in the file and does not read, where it can be
+    /// counted. Counts cover the whole file, not one project, and only the
+    /// kinds found are listed.
+    pub unread: Vec<Unread>,
+}
+
+/// A project in the file that was not read. See [`Project::other_projects`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OtherProject {
+    /// The P6 Project ID, a short code.
+    pub id: Option<String>,
+    pub name: Option<String>,
+    /// How many of its activities are in the file.
+    pub activities: usize,
+}
+
+/// A link to or from another project. See [`Project::external_links`].
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ExternalLink {
+    /// The task in this project.
+    pub task_unique_id: i32,
+    pub direction: ExternalDirection,
+    /// The other project's Project ID, if the file gives it.
+    pub other_project: Option<String>,
+    /// The other activity's Activity ID, if the file gives it.
+    pub other_activity: Option<String>,
+    pub link_type: RelationType,
+    pub lag: MppDuration,
+}
+
+/// What the other activity of an [`ExternalLink`] is to the task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum ExternalDirection {
+    Predecessor,
+    Successor,
+}
+
+/// Something the file has and the reader leaves out. See [`Project::unread`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Unread {
+    /// Plain words, for example "user field values".
+    pub what: String,
+    pub count: usize,
 }
 
 /// Project-level settings. Ported from `ProjectPropertiesReader`, restricted
@@ -50,6 +98,53 @@ pub struct ProjectProperties {
     pub critical_slack_limit_days: i32,
     /// Application version detected from the `\1CompObj` stream, e.g. 14.
     pub application_version: Option<u32>,
+    /// The project's "must finish by" date (P6 only).
+    pub must_finish_by: Option<MppDateTime>,
+    /// Where [`Task::baseline`] comes from. `None` if no task has one.
+    pub baseline_source: Option<BaselineSource>,
+    /// How P6 schedules progress made out of sequence (P6 only, `None` if
+    /// the file does not say).
+    pub progress_mode: Option<ProgressMode>,
+}
+
+/// What [`Task::baseline`] holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum BaselineSource {
+    /// The activities' own planned dates: the P6 file has no baseline for
+    /// this project. They are not an agreed baseline, and can move each time
+    /// the project is scheduled.
+    PlannedDates,
+    /// The project's current baseline project, from a P6 XML file.
+    BaselineProject,
+    /// The baseline saved in a Microsoft Project file.
+    Baseline,
+}
+
+/// P6's option for activities that progress out of sequence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum ProgressMode {
+    RetainedLogic,
+    ProgressOverride,
+    ActualDates,
+}
+
+/// P6 activity type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum ActivityType {
+    TaskDependent,
+    ResourceDependent,
+    LevelOfEffort,
+    StartMilestone,
+    FinishMilestone,
+    WbsSummary,
+}
+
+/// What a P6 activity's percent complete is measured by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum PercentCompleteType {
+    Duration,
+    Physical,
+    Units,
 }
 
 /// Task scheduling mode: whether MS Project auto-schedules dates and
@@ -111,6 +206,13 @@ pub struct Task {
     pub outline_level: i32,
     pub parent_task_unique_id: Option<i32>,
     pub wbs: Option<String>,
+    /// The P6 Activity ID, such as "A1010". `None` for MPP and WBS rows.
+    pub activity_id: Option<String>,
+    /// `None` for MPP, WBS rows and types this crate does not know.
+    pub activity_type: Option<ActivityType>,
+    /// False for a task made inactive in Microsoft Project. Always true for
+    /// P6, which has no such setting.
+    pub active: bool,
 
     pub start: Option<MppDateTime>,
     pub finish: Option<MppDateTime>,
@@ -120,7 +222,18 @@ pub struct Task {
     pub actual_duration: Option<MppDuration>,
     pub work: Option<MppDuration>,
     pub actual_work: Option<MppDuration>,
+    /// Percent complete as the scheduling application shows it. For a P6
+    /// activity that is the percentage its
+    /// [`percent_complete_type`](Task::percent_complete_type) chooses. By
+    /// units, an activity without actual units is at 0% even when it has
+    /// finished; use `actual_finish` to tell.
     pub percent_complete: f64,
+    /// Remaining duration as the file gives it. `None` for P6 WBS rows.
+    pub remaining_duration: Option<MppDuration>,
+    /// P6 activities only.
+    pub percent_complete_type: Option<PercentCompleteType>,
+    /// Physical percent complete, 0 to 100, where the file has it.
+    pub physical_percent_complete: Option<f64>,
 
     /// Earliest possible start date given dependencies and constraints, as
     /// computed by MS Project's own scheduler and stored in the file (not
@@ -148,8 +261,25 @@ pub struct Task {
     pub task_mode: TaskMode,
     pub constraint_type: ConstraintType,
     pub constraint_date: Option<MppDateTime>,
+    /// P6's secondary constraint. `None` if the activity has none.
+    pub secondary_constraint_type: Option<ConstraintType>,
+    pub secondary_constraint_date: Option<MppDateTime>,
+    /// Microsoft Project's deadline, which does not move the task.
+    pub deadline: Option<MppDateTime>,
 
     pub calendar_unique_id: Option<i32>,
+    /// Minutes in a day, week and month on the calendar the task runs on.
+    /// All three are set if any of them differs from the project's own
+    /// count, and then they are what P6 uses to show this activity's hours
+    /// in days, weeks or months. `None` means use the project's. Always
+    /// `None` for MPP, which has one setting for the whole file.
+    ///
+    /// P6 can be set to use the same hours for every calendar. A PMXML file
+    /// says so, and these are then `None`. An XER file does not say, so they
+    /// can be set although P6 there shows the project's own.
+    pub minutes_per_day: Option<i32>,
+    pub minutes_per_week: Option<i32>,
+    pub minutes_per_month: Option<i32>,
     pub cost: Option<f64>,
     pub actual_cost: Option<f64>,
     /// Plain-text notes with RTF formatting stripped; see `crate::rtf`.

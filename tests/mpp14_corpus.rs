@@ -340,3 +340,93 @@ fn empty_and_tiny_inputs_return_typed_errors_not_panics() {
     assert!(zaf_mpp::read_mpp_bytes(&[0u8; 4]).is_err());
     assert!(zaf_mpp::read_mpp_bytes(&[0xFFu8; 512]).is_err());
 }
+
+/// A day is as long as the project says. These two projects have 450 minute
+/// days: read as 480 minute ones, whole days came out as 9.375 or 0.9375.
+/// The baseline durations are those of `MppBaselineTest.testBaseline`
+/// (src/test/java/org/mpxj/junit/MppBaselineTest.java).
+#[test]
+fn mpp14_durations_use_the_projects_own_day() {
+    let days = |duration: Option<zaf_mpp::util::MppDuration>| {
+        let duration = duration.expect("duration");
+        assert_eq!(duration.units, zaf_mpp::util::TimeUnit::Days);
+        duration.value
+    };
+    let Some(path) = corpus_file("mpp14baselines.mpp") else {
+        return;
+    };
+    let project = zaf_mpp::read_mpp(&path).expect("parse mpp14baselines.mpp");
+    assert_eq!(project.properties.minutes_per_day, 450);
+    let task = &project.tasks[1];
+    assert_eq!(days(task.duration), 1.0);
+    for (i, baseline) in task.baselines.iter().enumerate() {
+        assert_eq!(days(baseline.duration), i as f64 + 1.0);
+    }
+
+    let Some(path) = corpus_file("mpp14nulltasks.mpp") else {
+        return;
+    };
+    let project = zaf_mpp::read_mpp(&path).expect("parse mpp14nulltasks.mpp");
+    assert_eq!(days(project.tasks[1].duration), 10.0);
+}
+
+/// Deadline, remaining duration and baseline source. The deadline is the one
+/// `MppTaskTest.testBasicTask` expects
+/// (src/test/java/org/mpxj/junit/MppTaskTest.java).
+#[test]
+fn mpp14_deadline_and_remaining_duration() {
+    for name in ["mpp14task.mpp", "mpp14task-from2013.mpp"] {
+        let Some(path) = corpus_file(name) else {
+            return;
+        };
+        let project = zaf_mpp::read_mpp(&path).expect(name);
+        let task = &project.tasks[1];
+        let deadline = task.deadline.expect("deadline").to_string();
+        assert_eq!(deadline, "2006-08-30T17:00:00", "{name}");
+        assert!(project.tasks[0].deadline.is_none(), "{name}");
+        // 45% of a week is done.
+        let remaining = task.remaining_duration.expect("remaining duration");
+        assert_eq!(remaining.units, zaf_mpp::util::TimeUnit::Weeks);
+        assert!((remaining.value - 0.55).abs() < 1e-9, "{name}");
+        assert_eq!(project.properties.baseline_source, None, "{name}");
+    }
+    let Some(path) = corpus_file("mpp14baselines.mpp") else {
+        return;
+    };
+    let project = zaf_mpp::read_mpp(&path).expect("parse mpp14baselines.mpp");
+    // It has baselines 1 to 10 and no baseline 0.
+    assert!(project.tasks[1].baselines[0].start.is_some());
+    assert_eq!(project.properties.baseline_source, None);
+}
+
+/// The tasks named "Active: On" and "Active: Off" in MPXJ's task flag files
+/// (`MppTaskFlagsTest`), one per file layout.
+#[test]
+fn mpp14_inactive_tasks() {
+    for version in ["2010", "2013"] {
+        let Some(path) = corpus_file(&format!("taskFlags-mpp14Project{version}.mpp")) else {
+            return;
+        };
+        let project = zaf_mpp::read_mpp(&path).expect("parse task flags file");
+        let off = |name: &Option<String>| name.as_deref() == Some("Active: Off");
+        assert_eq!(project.tasks.iter().filter(|t| off(&t.name)).count(), 2);
+        for task in &project.tasks {
+            assert_eq!(task.active, !off(&task.name), "{version} {:?}", task.name);
+        }
+    }
+}
+
+/// `MppSubprojectTest.testMpp14Subproject`: two inserted projects.
+#[test]
+fn mpp14_inserted_projects_are_reported() {
+    let Some(path) = corpus_file("mpp14subproject.mpp") else {
+        return;
+    };
+    let project = zaf_mpp::read_mpp(&path).expect("parse mpp14subproject.mpp");
+    let unread: Vec<_> = project
+        .unread
+        .iter()
+        .map(|u| (u.what.as_str(), u.count))
+        .collect();
+    assert_eq!(unread, [("subprojects", 2)]);
+}

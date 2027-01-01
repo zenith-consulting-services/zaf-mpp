@@ -13,11 +13,10 @@
 //!
 //! Scope: like the MPP14 reader, this is a deliberate subset of MPXJ,
 //! restricted to the fields `model::Project` carries. Activity codes, UDFs,
-//! expense items, steps, roles, shifts and cross-project relations are out
-//! of scope. Where MPXJ needs a working-time engine this crate doesn't have
-//! (actual-duration and at-completion-duration calculations against the
-//! task calendar), simpler arithmetic on the stored hour counts is used
-//! instead — each such divergence is documented at the point it happens.
+//! expense items, steps, roles and shifts are out of scope: what an
+//! activity has of them is counted in `Project::unread`. Where MPXJ measures
+//! working time and this crate uses simpler arithmetic on the stored hour
+//! counts, that is documented at the point it happens.
 
 pub(crate) mod pmxml;
 pub(crate) mod structured_text;
@@ -31,7 +30,9 @@ pub(crate) use build::blank_task;
 pub(crate) use build::build_project;
 pub(crate) use float::{calculate_missing_float, CalculatedFloat, LagCalendar, TotalFloatType};
 
-use crate::model::{ConstraintType, RelationType, ResourceType};
+use crate::model::{
+    ActivityType, ConstraintType, PercentCompleteType, ProgressMode, RelationType, ResourceType,
+};
 use crate::util::{MppDate, MppDateTime, MppDuration, TimeUnit};
 
 /// Everything extracted from a P6 file, before mapping to the MPP-shaped
@@ -40,6 +41,8 @@ use crate::util::{MppDate, MppDateTime, MppDuration, TimeUnit};
 /// element names into these.
 #[derive(Debug, Default)]
 pub(crate) struct P6Data {
+    /// Size of the file in bytes, which limits the text copied from it.
+    pub file_len: usize,
     pub projects: Vec<P6Project>,
     pub calendars: Vec<P6Calendar>,
     pub wbs: Vec<P6Wbs>,
@@ -50,6 +53,9 @@ pub(crate) struct P6Data {
     /// Global preferences (PMXML only): hours per day/week/month, week
     /// start day. XER has no global equivalent; the builder falls back to
     /// the default calendar's hour counts.
+    /// Every calendar uses the file's hours per period, not its own (PMXML
+    /// only; an XER file does not say).
+    pub ignore_calendar_periods: bool,
     pub hours_per_day: Option<f64>,
     pub hours_per_week: Option<f64>,
     pub hours_per_month: Option<f64>,
@@ -59,17 +65,61 @@ pub(crate) struct P6Data {
     pub currency_symbol: Option<String>,
     pub currency_code: Option<String>,
     pub currency_digits: Option<i32>,
+    /// Baseline projects (PMXML only), each on its own.
+    pub baselines: Vec<P6Baseline>,
+    pub unread: UnreadCounts,
+}
+
+/// A `<BaselineProject>`: a copy of a project as it was.
+#[derive(Debug, Default)]
+pub(crate) struct P6Baseline {
+    pub object_id: Option<i32>,
+    pub data_date: Option<MppDateTime>,
+    pub activities: Vec<P6Activity>,
+    pub assignments: Vec<P6Assignment>,
+}
+
+/// How many of each kind of thing the file has that is not read, in the
+/// order first seen. See [`crate::model::Project::unread`].
+#[derive(Debug, Default)]
+pub(crate) struct UnreadCounts(Vec<(&'static str, usize)>);
+
+impl UnreadCounts {
+    pub(crate) fn add(&mut self, what: &'static str, count: usize) {
+        if count == 0 {
+            return;
+        }
+        match self.0.iter_mut().find(|(known, _)| *known == what) {
+            Some((_, total)) => *total += count,
+            None => self.0.push((what, count)),
+        }
+    }
+
+    pub(crate) fn into_list(self) -> Vec<crate::model::Unread> {
+        let unread = |(what, count): (&str, usize)| crate::model::Unread {
+            what: what.to_string(),
+            count,
+        };
+        self.0.into_iter().map(unread).collect()
+    }
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct P6Project {
     pub proj_id: Option<i32>,
     pub short_name: Option<String>,
+    /// The project's name (PMXML only; in XER it is the root WBS name).
+    pub name: Option<String>,
     pub export_flag: bool,
     /// P6 "data date" — maps to the MPP status date.
     pub last_recalc_date: Option<MppDateTime>,
     pub plan_start_date: Option<MppDateTime>,
     pub scd_end_date: Option<MppDateTime>,
+    /// "Must finish by".
+    pub plan_end_date: Option<MppDateTime>,
+    pub progress_mode: Option<ProgressMode>,
+    /// Object ID of the project's current baseline project (PMXML only).
+    pub baseline_id: Option<i32>,
     /// Total-float threshold (hours) below which an activity is critical.
     pub critical_drtn_hr_cnt: Option<f64>,
     /// "Longest path" rather than total-float criticality, if true.
@@ -117,9 +167,21 @@ pub(crate) struct P6Activity {
     pub actual_drtn_hr_cnt: Option<f64>,
     /// Duration % complete 0-100 (PMXML only; XER derives it).
     pub duration_pct_complete: Option<f64>,
+    /// XER `complete_pct_type` (`CP_Drtn`, `CP_Phys`, `CP_Units`); PMXML
+    /// names are translated.
+    pub complete_pct_type: Option<String>,
+    /// Physical % complete, 0-100.
+    pub phys_complete_pct: Option<f64>,
+    /// Units % complete 0-100 (PMXML only; XER derives it).
+    pub units_pct_complete: Option<f64>,
+    /// The percent complete P6 shows, 0-100 (PMXML only).
+    pub pct_complete: Option<f64>,
 
     pub act_start_date: Option<MppDateTime>,
     pub act_end_date: Option<MppDateTime>,
+    /// When work was suspended, and when it resumed.
+    pub suspend_date: Option<MppDateTime>,
+    pub resume_date: Option<MppDateTime>,
     /// Remaining early start ("restart_date") / finish ("reend_date").
     pub restart_date: Option<MppDateTime>,
     pub reend_date: Option<MppDateTime>,
@@ -137,6 +199,8 @@ pub(crate) struct P6Activity {
 
     pub cstr_type: Option<String>,
     pub cstr_date: Option<MppDateTime>,
+    pub cstr_type2: Option<String>,
+    pub cstr_date2: Option<MppDateTime>,
 
     pub total_float_hr_cnt: Option<f64>,
     pub free_float_hr_cnt: Option<f64>,
@@ -165,6 +229,25 @@ pub(crate) struct P6Relation {
     /// XER `pred_type` code (`PR_FS`, ...); PMXML names are translated.
     pub pred_type: Option<String>,
     pub lag_hr_cnt: Option<f64>,
+    /// Projects of the successor and the predecessor.
+    pub proj_id: Option<i32>,
+    pub pred_proj_id: Option<i32>,
+    /// The two activities by name, for a PMXML relation between projects.
+    pub names: Option<Box<RelationNames>>,
+}
+
+/// The ends of a relation as PMXML names them.
+#[derive(Debug, Default)]
+pub(crate) struct RelationNames {
+    pub successor: EndName,
+    pub predecessor: EndName,
+}
+
+/// One end of a relation: Project ID and Activity ID.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct EndName {
+    pub project: Option<String>,
+    pub activity: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -218,13 +301,13 @@ pub(crate) struct P6CalendarDay {
     pub ranges: Vec<(u32, u32)>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct P6CalendarException {
     pub date: MppDate,
     pub ranges: Vec<(u32, u32)>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct P6Calendar {
     pub clndr_id: i32,
     pub name: Option<String>,
@@ -298,11 +381,57 @@ pub(crate) fn is_milestone(task_type: Option<&str>) -> bool {
     matches!(task_type, Some("TT_Mile") | Some("TT_FinMile"))
 }
 
+/// Ported from `ActivityTypeHelper.getInstanceFromXer`.
+pub(crate) fn activity_type_from_xer(value: Option<&str>) -> Option<ActivityType> {
+    match value? {
+        "TT_Task" => Some(ActivityType::TaskDependent),
+        "TT_Rsrc" => Some(ActivityType::ResourceDependent),
+        "TT_LOE" => Some(ActivityType::LevelOfEffort),
+        "TT_Mile" => Some(ActivityType::StartMilestone),
+        "TT_FinMile" => Some(ActivityType::FinishMilestone),
+        "TT_WBS" => Some(ActivityType::WbsSummary),
+        _ => None,
+    }
+}
+
+/// Ported from `PercentCompleteTypeHelper.getInstanceFromXer`.
+pub(crate) fn percent_complete_type_from_xer(value: Option<&str>) -> Option<PercentCompleteType> {
+    match value? {
+        "CP_Drtn" => Some(PercentCompleteType::Duration),
+        "CP_Phys" => Some(PercentCompleteType::Physical),
+        "CP_Units" => Some(PercentCompleteType::Units),
+        _ => None,
+    }
+}
+
+/// Translate a PMXML percent complete type name to the XER code. Ported
+/// from `PercentCompleteTypeHelper`. Its fourth type, "Scope", has no XER
+/// code and is left out.
+pub(crate) fn percent_complete_type_from_xml(value: &str) -> Option<&'static str> {
+    match value {
+        "Duration" => Some("CP_Drtn"),
+        "Physical" => Some("CP_Phys"),
+        "Units" => Some("CP_Units"),
+        _ => None,
+    }
+}
+
+/// Ported from `SchedulingProgressedActivitiesHelper.getInstanceFromXml`.
+pub(crate) fn progress_mode_from_xml(value: &str) -> Option<ProgressMode> {
+    match value {
+        "Retained Logic" => Some(ProgressMode::RetainedLogic),
+        "Progress Override" => Some(ProgressMode::ProgressOverride),
+        "Actual Dates" => Some(ProgressMode::ActualDates),
+        _ => None,
+    }
+}
+
 /// Translate a PMXML activity type name to the XER code used throughout
-/// this module. Ported from `ActivityTypeHelper`.
+/// this module. Ported from `ActivityTypeHelper`, which also takes "0" for
+/// a task dependent activity.
 pub(crate) fn activity_type_from_xml(value: &str) -> Option<&'static str> {
     match value {
-        "Task Dependent" => Some("TT_Task"),
+        "Task Dependent" | "0" => Some("TT_Task"),
         "Resource Dependent" => Some("TT_Rsrc"),
         "Level of Effort" => Some("TT_LOE"),
         "Start Milestone" => Some("TT_Mile"),

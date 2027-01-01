@@ -1,5 +1,76 @@
 # Changelog
 
+## 0.6.0
+
+### Breaking for Rust callers
+
+- `Project`, `ProjectProperties` and `Task` have new public fields, listed
+  below. Code that builds one with a struct literal must set them.
+
+### Changed for C and WebAssembly callers
+
+- `zaf_mpp_abi_version()` is now 2. The functions and the JSON envelope are
+  as before, but two P6 fields changed meaning, described under "Changed
+  output": a task's `percent_complete`, and `baseline` in PMXML. A host
+  built for version 1 should refuse this library until it has been checked.
+
+### Added
+
+- All formats: `Task::remaining_duration` and `physical_percent_complete`;
+  `ProjectProperties::baseline_source`, which tells a saved baseline from
+  planned dates; and `Project::unread`, counts of what the file has and this
+  crate does not read.
+- MPP: `Task::deadline`, and `Task::active`, false for an inactive task.
+- P6: `Task::activity_id`, `activity_type`, `percent_complete_type`,
+  `secondary_constraint_type` and `secondary_constraint_date`.
+- P6: `Task::minutes_per_day`, `minutes_per_week` and `minutes_per_month`
+  for an activity on a calendar with other hours than the project's.
+  Durations and float are in hours as before.
+- P6: `ProjectProperties::must_finish_by` and `progress_mode` (retained
+  logic, progress override or actual dates).
+- P6: `Project::other_projects` and `external_links`. Both were dropped.
+- PMXML: the project's current baseline, when the file includes it.
+
+### Changed output
+
+- XER: a project whose critical activities are its longest path now uses
+  P6's own flag for it. The setting was compared in the wrong case, and
+  such projects were read as critical by float.
+- MPP of Project 2013 and later: calendars were read with the field order of
+  Project 2010. Most were lost, and with them their working times and
+  exceptions, and resources could have the wrong calendar.
+- MPP: repeating calendar exceptions (daily, weekly, monthly, yearly) now
+  give every day they fall on. They gave one range from first to last day.
+- MPP: durations, slack and lag in days, weeks or months are in the
+  project's own day, week and month. They assumed 8 hours, 40 hours and 20
+  days.
+- MPP: the critical slack limit is in days whatever unit a task's slack is
+  in. It was compared with the number alone.
+- P6: `percent_complete` follows the activity's percent complete type. It
+  was always duration percent complete. WBS rows still average their
+  activities by duration, now of these values. Whether an activity is
+  critical does not depend on the type.
+- P6: an activity measured by units that has no actual units is at 0%, even
+  when it has finished, as in MPXJ. WBS rows above it then stay below 100%.
+- XER: a started activity's `actual_duration` is the working time from its
+  actual start to its actual finish, or to the data date while it is in
+  progress, less any suspension. `duration` is that plus what remains. They
+  came from the planned duration, however long the work had taken. WBS rows
+  weight their activities by `duration`, so their `percent_complete` moves
+  too, also where no activity's own percentage changed.
+- PMXML: `actual_duration` is the file's own value when it has one.
+- PMXML: `Task::baseline` holds the current baseline project's dates,
+  duration, work and cost when the file includes it. An activity that is not
+  in the baseline then has none.
+
+### Limits
+
+- MPP: the repeating exceptions of a file may give at most 1,000,000 days:
+  `corrupt`.
+- The limit on MPP custom field text, 16 times the size of the file plus 1
+  MiB, now also counts the names of MPP calendar exceptions, and limits the
+  names in `other_projects` and `external_links`: `output_too_large`.
+
 ## 0.5.1
 
 ### Changed output

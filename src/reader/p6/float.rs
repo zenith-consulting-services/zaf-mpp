@@ -87,7 +87,7 @@ impl LagCalendar {
 
 /// A day with more working periods than this has them merged first, so that
 /// a calendar cannot make every measurement slow.
-const MAX_SEPARATE_RANGES: usize = 48;
+pub(super) const MAX_SEPARATE_RANGES: usize = 48;
 
 const DAY_SECONDS: u32 = 24 * 3600;
 
@@ -186,7 +186,7 @@ fn with_working_time(calendar: &P6Calendar) -> P6Calendar {
     }
 }
 
-fn bounded_ranges(ranges: &[(u32, u32)]) -> Vec<(u32, u32)> {
+pub(super) fn bounded_ranges(ranges: &[(u32, u32)]) -> Vec<(u32, u32)> {
     if ranges.len() <= MAX_SEPARATE_RANGES {
         return ranges.to_vec();
     }

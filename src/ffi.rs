@@ -38,18 +38,23 @@
 //!   WBS hierarchy deeper than [`crate::MAX_OUTLINE_DEPTH`] (1024) levels),
 //!   `output_too_large` (the WBS codes the reader would build for the
 //!   file exceed [`crate::MAX_WBS_TEXT_BYTES`], 64 MiB in total, or the
-//!   text and aliases of its MPP custom fields exceed 16 times its size
-//!   plus 1 MiB),
+//!   other text it repeats exceeds 16 times its size plus 1 MiB),
 //!   `invalid_argument` (the pointer and length passed in cannot describe
 //!   a buffer) or `panic` (a bug inside zaf-mpp, caught on native
 //!   targets). `message` is for people, not for matching.
 //!
-//! ABI version 1 covers the export names and signatures above, the two
+//! ABI version 2 covers the export names and signatures above, the two
 //! envelope shapes, the error kinds and the meaning of every existing
 //! project field. Adding a project field or an error kind does not change
 //! it, so hosts must ignore unknown fields and treat an unknown kind as a
 //! failure. Removing or renaming anything, or changing a field's meaning
 //! or type, increments [`ZAF_MPP_ABI_VERSION`].
+//!
+//! Version 2 has the same functions and envelope as version 1. What changed
+//! is the meaning of two P6 fields: a task's `percent_complete` follows the
+//! activity's percent complete type (it was always duration percent
+//! complete), and for PMXML its `baseline` is the project's current baseline
+//! when the file has it (it was always the planned dates).
 //!
 //! Any JSON number in `<project>` may instead be `null`: `serde_json`
 //! writes a non-finite `f64` (NaN or infinity) as `null`. The MPP reader
@@ -91,9 +96,13 @@
 //!   for one file are limited to [`crate::MAX_WBS_TEXT_BYTES`] in total
 //!   (`output_too_large` past it); a P6 WBS separator is used in full
 //!   (`.` if the project's setting is empty) and counts towards that
-//!   total. The text and aliases of MPP custom fields are limited to 16
-//!   times the size of the file plus 1 MiB, so memory stays in proportion
-//!   to it. PMXML with more than 128 XML namespace declarations in scope
+//!   total. Other text that is stored once and repeated in the output is
+//!   limited to 16 times the size of the file plus 1 MiB, so memory stays
+//!   in proportion to it: the text and aliases of MPP custom fields, the
+//!   names of MPP calendar exceptions, and the names in `other_projects`
+//!   and `external_links`. The repeating calendar exceptions of an MPP
+//!   file may fall on 1,000,000 days in total, past which it is refused
+//!   with a `corrupt` error. PMXML with more than 128 XML namespace declarations in scope
 //!   at one element, or more than 1024 attributes on one, is refused with
 //!   a `corrupt` error. P6 dates outside the years 1000 to 9999 are read
 //!   as missing.
@@ -125,7 +134,7 @@
 //! # Usage
 //!
 //! ```c
-//! if (zaf_mpp_abi_version() != 1) { /* refuse this library */ }
+//! if (zaf_mpp_abi_version() != 2) { /* refuse this library */ }
 //! char *result = zaf_mpp_parse_project(buf, len);
 //! if (result != NULL) {
 //!     /* decode the JSON, check for "ok" vs "error" */
@@ -152,7 +161,7 @@ use crate::model::Project;
 /// The interface version [`zaf_mpp_abi_version`] reports. Incremented on
 /// any breaking change to the exported functions or the JSON envelope
 /// (see the module documentation for what counts as breaking).
-pub const ZAF_MPP_ABI_VERSION: u32 = 1;
+pub const ZAF_MPP_ABI_VERSION: u32 = 2;
 
 /// The crate version, NUL-terminated, for [`zaf_mpp_version`].
 static VERSION_CSTR: &str = concat!(env!("CARGO_PKG_VERSION"), "\0");
@@ -332,7 +341,7 @@ pub extern "C" fn zaf_mpp_abi_version() -> u32 {
     ZAF_MPP_ABI_VERSION
 }
 
-/// The crate version (for example `"0.5.1"`) as a static, NUL-terminated
+/// The crate version (for example `"0.6.0"`) as a static, NUL-terminated
 /// ASCII string. Valid for as long as the library stays loaded; the
 /// caller must not write to it or free it.
 #[no_mangle]

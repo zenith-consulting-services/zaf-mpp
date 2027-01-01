@@ -3,6 +3,8 @@
 //! structured text). Deeper input is refused with
 //! [`MppError::NestingTooDeep`](crate::MppError::NestingTooDeep).
 
+use std::cell::Cell;
+
 use crate::error::corrupt;
 
 /// Deepest nesting the recursive parsers accept. Real schedule files stay
@@ -51,6 +53,60 @@ pub(crate) fn charge_wbs_text(
             context,
             limit: MAX_WBS_TEXT_BYTES,
         }),
+    }
+}
+
+/// Bytes of repeated text a file may produce for each byte of its own size,
+/// and on top of that whatever its size.
+///
+/// Some text is stored once and copied into every place that refers to it:
+/// a custom field alias or lookup value, the name of a repeating calendar
+/// exception, the Activity ID at the far end of a link. This keeps the
+/// output, and the memory it takes, in proportion to the file.
+const TEXT_PER_FILE_BYTE: usize = 16;
+const TEXT_ALLOWANCE: usize = 1024 * 1024;
+
+/// Counts the text copied from one file. One budget is shared by everything
+/// that copies text from it.
+pub(crate) struct TextBudget {
+    pub(crate) used: Cell<usize>,
+    pub(crate) limit: usize,
+}
+
+impl TextBudget {
+    pub(crate) fn for_file(len: usize) -> TextBudget {
+        TextBudget {
+            used: Cell::new(0),
+            limit: len
+                .saturating_mul(TEXT_PER_FILE_BYTE)
+                .saturating_add(TEXT_ALLOWANCE),
+        }
+    }
+
+    /// Refuse `bytes` more of text if they are over the limit, without
+    /// counting them. `context` names the text in the error.
+    pub(crate) fn check(
+        &self,
+        context: &'static str,
+        bytes: usize,
+    ) -> crate::error::MppResult<usize> {
+        match self.used.get().checked_add(bytes) {
+            Some(total) if total <= self.limit => Ok(total),
+            _ => Err(crate::MppError::OutputTooLarge {
+                context,
+                limit: self.limit,
+            }),
+        }
+    }
+
+    /// Count `bytes` of text, or refuse them. Called before the copy.
+    pub(crate) fn charge(
+        &self,
+        context: &'static str,
+        bytes: usize,
+    ) -> crate::error::MppResult<()> {
+        self.used.set(self.check(context, bytes)?);
+        Ok(())
     }
 }
 

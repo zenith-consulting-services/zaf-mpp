@@ -25,6 +25,7 @@
 //! are read by `reader::custom_fields`.
 
 use std::collections::{BTreeMap, HashSet};
+use std::rc::Rc;
 
 use super::custom_fields::TaskCustomFields;
 use super::field_map::{
@@ -39,13 +40,15 @@ use crate::container::var_meta::VarMeta;
 use crate::container::SliceContainer;
 use crate::error::{MppError, MppResult};
 use crate::model::{
-    Assignment, Baseline, Calendar, CalendarException, ConstraintType, DayHours, Project,
-    ProjectProperties, Relation, RelationType, Resource, ResourceType, Task, TaskMode, TimeRange,
+    Assignment, Baseline, BaselineSource, Calendar, CalendarException, ConstraintType, DayHours,
+    Project, ProjectProperties, Relation, RelationType, Resource, ResourceType, Task, TaskMode,
+    TimeRange, Unread,
 };
-use crate::reader::depth::{charge_wbs_text, MAX_OUTLINE_DEPTH};
+use crate::reader::depth::{charge_wbs_text, TextBudget, MAX_OUTLINE_DEPTH};
+use crate::reader::recurrence::{expand, Recurrence, MAX_RECURRING_DAYS};
 use crate::util::{
-    duration_from_raw, get_date, get_double, get_duration_millis, get_duration_time_units,
-    get_guid, get_int, get_short, get_time_seconds, get_timestamp, get_unicode_string, MppDuration,
+    get_date, get_double, get_duration_millis, get_duration_time_units, get_guid, get_int,
+    get_short, get_time_seconds, get_timestamp, get_unicode_string, DurationScale, MppDuration,
     TimeUnit,
 };
 
@@ -94,19 +97,36 @@ pub fn read(
     let project_props_bytes = container.stream(&format!("{PROJECT_DIR}/Props"))?;
     let project_props = Props::from_vec(project_props_bytes.into_owned());
 
-    let properties = read_properties(&project_props, application_version);
+    let text = Rc::new(TextBudget::for_file(container.len()));
+    let mut counts = UnreadCounts::default();
+    let mut properties = read_properties(&project_props, application_version);
 
     let mut resource_calendar_map: BTreeMap<i32, i32> = BTreeMap::new();
-    let calendars = read_calendars(container, &project_props, &mut resource_calendar_map)?;
-
     let app_version = application_version.unwrap_or(14);
+    let calendars = read_calendars(
+        container,
+        &project_props,
+        app_version,
+        &mut resource_calendar_map,
+        &mut counts,
+        &text,
+    )?;
+
+    let scale = DurationScale::new(
+        properties.minutes_per_day,
+        properties.minutes_per_week,
+        properties.days_per_month,
+    );
     let mut tasks = read_tasks(
         container,
         &project_props,
         app_version,
+        &scale,
         properties.critical_slack_limit_days,
+        &mut counts,
+        text,
     )?;
-    read_relations(container, &mut tasks, app_version)?;
+    read_relations(container, &mut tasks, app_version, &scale)?;
     link_hierarchy(&mut tasks);
     generate_auto_wbs(&mut tasks)?;
 
@@ -118,13 +138,47 @@ pub fn read(
     )?;
     let assignments = read_assignments(container, &project_props, &tasks, &resources)?;
 
+    // A task with no baseline can still have a baseline duration of 0.
+    let has_baseline = |t: &Task| t.baseline.start.is_some() || t.baseline.finish.is_some();
+    if tasks.iter().any(has_baseline) {
+        properties.baseline_source = Some(BaselineSource::Baseline);
+    }
+
     Ok(Project {
         properties,
         calendars,
         tasks,
         resources,
         assignments,
+        other_projects: Vec::new(),
+        external_links: Vec::new(),
+        unread: counts.list(),
     })
+}
+
+/// What was seen in the file and not read. See [`Project::unread`].
+#[derive(Default)]
+struct UnreadCounts {
+    subprojects: usize,
+    external_tasks: usize,
+    work_weeks: usize,
+}
+
+impl UnreadCounts {
+    fn list(&self) -> Vec<Unread> {
+        [
+            ("subprojects", self.subprojects),
+            ("external tasks", self.external_tasks),
+            ("work weeks", self.work_weeks),
+        ]
+        .into_iter()
+        .filter(|&(_, count)| count > 0)
+        .map(|(what, count)| Unread {
+            what: what.to_string(),
+            count,
+        })
+        .collect()
+    }
 }
 
 /// Ported from `ProjectPropertiesReader.process`, restricted to fields
@@ -155,6 +209,9 @@ fn read_properties(props: &Props, application_version: Option<u32>) -> ProjectPr
         title: props.unicode_string(props_key::TITLE),
         critical_slack_limit_days: props.int(props_key::CRITICAL_SLACK_LIMIT),
         application_version,
+        must_finish_by: None,
+        baseline_source: None,
+        progress_mode: None,
     }
 }
 
@@ -163,10 +220,40 @@ fn read_properties(props: &Props, application_version: Option<u32>) -> ProjectPr
 // / MPP14CalendarFactory.
 // ---------------------------------------------------------------------
 
+/// Where a calendar record keeps its three IDs.
+struct CalendarOffsets {
+    calendar: usize,
+    base: usize,
+    resource: usize,
+}
+
+/// Ported from `MPP14CalendarFactory`: Project 2013 and later write the
+/// base calendar, then the resource, then the calendar itself. Project 2010
+/// writes the calendar first. The mpp-reader crate (src/formats/mpp/
+/// calendar.rs, version 0.2.0) has the same two orders.
+fn calendar_offsets(application_version: u32) -> CalendarOffsets {
+    if application_version > 14 {
+        CalendarOffsets {
+            calendar: 8,
+            base: 0,
+            resource: 4,
+        }
+    } else {
+        CalendarOffsets {
+            calendar: 0,
+            base: 4,
+            resource: 8,
+        }
+    }
+}
+
 fn read_calendars(
     container: &mut SliceContainer<'_>,
     project_props: &Props,
+    application_version: u32,
     resource_calendar_map: &mut BTreeMap<i32, i32>,
+    counts: &mut UnreadCounts,
+    text: &TextBudget,
 ) -> MppResult<Vec<Calendar>> {
     let dir = format!("{PROJECT_DIR}/TBkndCal");
     if !container.storage_exists(&dir) {
@@ -193,6 +280,9 @@ fn read_calendars(
     let mut seen: BTreeMap<i32, usize> = BTreeMap::new();
     let mut base_links: Vec<(usize, i32)> = Vec::new();
 
+    let offsets = calendar_offsets(application_version);
+    let mut recurring_days = MAX_RECURRING_DAYS;
+
     let items = fixed_data.item_count();
     for loop_idx in 0..items {
         let Some(record) = fixed_data.byte_array(loop_idx) else {
@@ -204,9 +294,9 @@ fn read_calendars(
 
         let mut offset = 0usize;
         while offset + 12 <= record.len() {
-            let calendar_id = get_int(record, offset);
-            let base_calendar_id = get_int(record, offset + 4);
-            let resource_id = get_int(record, offset + 8);
+            let calendar_id = get_int(record, offset + offsets.calendar);
+            let base_calendar_id = get_int(record, offset + offsets.base);
+            let resource_id = get_int(record, offset + offsets.resource);
 
             if calendar_id > 0 && !seen.contains_key(&calendar_id) {
                 let calendar_data = var_data.byte_array(calendar_id, CALENDAR_DATA_TYPE);
@@ -219,9 +309,13 @@ fn read_calendars(
                     (None, Some(default_days)) => default_days.clone(),
                     (None, None) => vec![None; 7],
                 };
-                let exceptions = calendar_data
+                let (exceptions, end) = calendar_data
                     .map(parse_calendar_exceptions)
                     .unwrap_or_default();
+                let exceptions = expand(exceptions, &mut recurring_days, text)?;
+                if let Some(end) = end {
+                    counts.work_weeks += count_work_weeks(calendar_data.unwrap_or(&[]), end);
+                }
 
                 let index = calendars.len();
                 calendars.push(Calendar {
@@ -241,10 +335,16 @@ fn read_calendars(
                     base_links.push((index, base_calendar_id));
                 }
 
+                // A base calendar should not name a resource, but some do:
+                // it counts only if the resource has no calendar yet.
                 if resource_id > 0 {
-                    resource_calendar_map
-                        .entry(resource_id)
-                        .or_insert(calendar_id);
+                    if is_base {
+                        resource_calendar_map
+                            .entry(resource_id)
+                            .or_insert(calendar_id);
+                    } else {
+                        resource_calendar_map.insert(resource_id, calendar_id);
+                    }
                 }
             }
 
@@ -313,13 +413,14 @@ fn parse_calendar_day_hours(data: &[u8]) -> Vec<Option<DayHours>> {
 }
 
 /// Ported from `AbstractCalendarAndExceptionFactory.processCalendarExceptions`.
-/// Recurring exception details (`readRecurringData`) are not decoded: each
-/// exception is recorded as a plain date range, which is sufficient to
-/// normalise working time for the affected days.
-fn parse_calendar_exceptions(data: &[u8]) -> Vec<CalendarException> {
+/// An exception that repeats comes with how it does; its dates are then the
+/// first and last of the repeat (see `reader::recurrence`).
+///
+/// Also returns where the exceptions end, if they were all read.
+fn parse_calendar_exceptions(data: &[u8]) -> (Vec<ReadException>, Option<usize>) {
     let mut exceptions = Vec::new();
     if data.len() <= 420 {
-        return exceptions;
+        return (exceptions, None);
     }
 
     let mut offset = 420usize;
@@ -328,7 +429,7 @@ fn parse_calendar_exceptions(data: &[u8]) -> Vec<CalendarException> {
 
     for _ in 0..exception_count {
         if offset.checked_add(92).is_none_or(|end| end > data.len()) {
-            break;
+            return (exceptions, None);
         }
 
         let from_date = get_date(data, offset);
@@ -357,6 +458,7 @@ fn parse_calendar_exceptions(data: &[u8]) -> Vec<CalendarException> {
             ranges,
             name: None,
         };
+        let recurrence = Recurrence::read(data, offset);
 
         // As in MPXJ commit b7ae1a2de: a negative name length makes no
         // sense, so keep this exception without a name and stop reading.
@@ -364,8 +466,8 @@ fn parse_calendar_exceptions(data: &[u8]) -> Vec<CalendarException> {
         // exception use checked arithmetic so that no length can overflow;
         // a length that runs past the data ends the loop as before.
         let Ok(raw_name_len) = usize::try_from(get_int(data, offset + 88)) else {
-            exceptions.push(exception);
-            break;
+            exceptions.push((exception, recurrence));
+            return (exceptions, None);
         };
         let name_len = raw_name_len.checked_next_multiple_of(4);
         if raw_name_len != 0 {
@@ -375,15 +477,42 @@ fn parse_calendar_exceptions(data: &[u8]) -> Vec<CalendarException> {
             let end = start.saturating_add(raw_name_len).min(data.len());
             exception.name = Some(get_unicode_string(&data[..end], start));
         }
-        exceptions.push(exception);
+        exceptions.push((exception, recurrence));
 
         match name_len.and_then(|len| offset.checked_add(92)?.checked_add(len)) {
             Some(next) => offset = next,
-            None => break,
+            None => return (exceptions, None),
         }
     }
 
-    exceptions
+    (exceptions, Some(offset))
+}
+
+/// An exception, and how it repeats if it does.
+type ReadException = (CalendarException, Option<Recurrence>);
+
+/// How many work weeks (weeks with hours of their own, set for a range of
+/// dates) follow the exceptions at `offset`.
+///
+/// Ported from `AbstractCalendarAndExceptionFactory.processWorkWeeks`: a 4
+/// byte header, then for each week 7 days of 60 bytes, two dates, 8 unknown
+/// bytes, and a name with its length. The mpp-reader crate (src/formats/mpp/
+/// calendar.rs, version 0.2.0) reads the header as the number of weeks, so
+/// no more than that are counted.
+fn count_work_weeks(data: &[u8], offset: usize) -> usize {
+    const WEEK: usize = 7 * 60 + 2 + 2 + 8 + 4;
+    let stated = usize::try_from(get_int(data, offset)).unwrap_or(0);
+    let mut at = offset.saturating_add(4);
+    let mut count = 0;
+    while count < stated && at.saturating_add(WEEK) <= data.len() {
+        count += 1;
+        let name_length = usize::try_from(get_int(data, at + WEEK - 4)).unwrap_or(usize::MAX);
+        let name_length = name_length.checked_next_multiple_of(4);
+        at = at
+            .saturating_add(WEEK)
+            .saturating_add(name_length.unwrap_or(usize::MAX));
+    }
+    count
 }
 
 /// End of a working time range: `start` plus a duration in milliseconds.
@@ -432,6 +561,12 @@ mod calendar_exception_tests {
         data
     }
 
+    fn exceptions_of(data: &[u8]) -> Vec<CalendarException> {
+        let (read, _) = parse_calendar_exceptions(data);
+        assert!(read.iter().all(|(_, recurrence)| recurrence.is_none()));
+        read.into_iter().map(|(exception, _)| exception).collect()
+    }
+
     fn names(exceptions: &[CalendarException]) -> Vec<Option<&str>> {
         exceptions.iter().map(|e| e.name.as_deref()).collect()
     }
@@ -443,7 +578,7 @@ mod calendar_exception_tests {
             exception(101, 600, 0, "", 0),
             exception(102, 600, 4, "X", 4),
         ]);
-        let exceptions = parse_calendar_exceptions(&data);
+        let exceptions = exceptions_of(&data);
         assert_eq!(names(&exceptions), [Some("Hol"), None, Some("X")]);
         assert_eq!(exceptions[2].from_date, get_date(&data, 424 + 92 + 8 + 92));
     }
@@ -454,7 +589,7 @@ mod calendar_exception_tests {
             exception(100, 600, -4, "Hol", 8),
             exception(101, 600, 4, "X", 4),
         ]);
-        let exceptions = parse_calendar_exceptions(&data);
+        let exceptions = exceptions_of(&data);
         assert_eq!(exceptions.len(), 1);
         assert_eq!(exceptions[0].name, None);
         assert_eq!(exceptions[0].from_date, get_date(&data, 424));
@@ -468,7 +603,7 @@ mod calendar_exception_tests {
             exception(100, 600, i32::MIN, "", 0),
             exception(101, 600, 0, "", 0),
         ]);
-        assert_eq!(names(&parse_calendar_exceptions(&data)), [None]);
+        assert_eq!(names(&exceptions_of(&data)), [None]);
     }
 
     #[test]
@@ -480,7 +615,7 @@ mod calendar_exception_tests {
             ]);
             // The name is read; the next exception would start past the
             // end of the data, so reading stops there.
-            assert_eq!(names(&parse_calendar_exceptions(&data)), [Some("Hol")]);
+            assert_eq!(names(&exceptions_of(&data)), [Some("Hol")]);
         }
     }
 
@@ -492,7 +627,7 @@ mod calendar_exception_tests {
             exception(100, 600, 96, "Hol", 8),
             exception(101, 600, 0, "", 0),
         ]);
-        assert_eq!(names(&parse_calendar_exceptions(&data)), [Some("Hol")]);
+        assert_eq!(names(&exceptions_of(&data)), [Some("Hol")]);
     }
 
     #[test]
@@ -504,7 +639,7 @@ mod calendar_exception_tests {
             exception(102, 600, 5, "BC", 8),
             exception(103, 600, 0, "", 0),
         ]);
-        let exceptions = parse_calendar_exceptions(&data);
+        let exceptions = exceptions_of(&data);
         assert_eq!(names(&exceptions), [Some(""), Some("A"), Some("BC"), None]);
         assert_eq!(
             exceptions[3].from_date,
@@ -513,10 +648,36 @@ mod calendar_exception_tests {
     }
 
     #[test]
+    fn work_weeks_after_the_exceptions_are_counted() {
+        /// One work week: 420 bytes of days, two dates, 8 bytes and a name.
+        fn week(name_length: i32, padded: usize) -> Vec<u8> {
+            let mut record = vec![0u8; 436];
+            record[432..436].copy_from_slice(&name_length.to_le_bytes());
+            record.resize(436 + padded, 0);
+            record
+        }
+        let count = |stated: i32, weeks: &[Vec<u8>]| {
+            let mut data = calendar(&[exception(100, 600, 4, "X", 4)]);
+            data.extend(stated.to_le_bytes());
+            data.extend(weeks.concat());
+            let (_, end) = parse_calendar_exceptions(&data);
+            count_work_weeks(&data, end.expect("all read"))
+        };
+        assert_eq!(count(0, &[]), 0);
+        assert_eq!(count(2, &[week(6, 8), week(0, 0)]), 2);
+        // Never more than the file says or has room for.
+        assert_eq!(count(1, &[week(0, 0), week(0, 0)]), 1);
+        assert_eq!(count(i32::MAX, &[week(0, 0)]), 1);
+        assert_eq!(count(-1, &[week(0, 0)]), 0);
+        assert_eq!(count(2, &[week(i32::MAX, 0), week(0, 0)]), 1);
+        assert_eq!(count(2, &[week(-4, 0), week(0, 0)]), 1);
+    }
+
+    #[test]
     fn negative_duration_does_not_overflow() {
         // Exception periods.
         let data = calendar(&[exception(100, -600, 0, "", 0)]);
-        let exceptions = parse_calendar_exceptions(&data);
+        let exceptions = exceptions_of(&data);
         assert_eq!(exceptions.len(), 1);
         let range = &exceptions[0].ranges[0];
         assert_eq!(range.start_seconds, 8 * 3600);
@@ -550,7 +711,7 @@ mod calendar_exception_tests {
         let mut first = exception(100, 600, 4, "A", 4);
         first[14..16].copy_from_slice(&100i16.to_le_bytes());
         let data = calendar(&[first, exception(101, 600, 4, "X", 4)]);
-        let exceptions = parse_calendar_exceptions(&data);
+        let exceptions = exceptions_of(&data);
         assert_eq!(exceptions.len(), 2);
         assert_eq!(exceptions[0].ranges.len(), MAX_PERIODS);
         assert_eq!(exceptions[1].from_date, get_date(&data, 424 + 92 + 4));
@@ -584,7 +745,7 @@ mod calendar_exception_tests {
             exception(101, 600, 4, "AB", 4),
             exception(102, 600, 4, "X", 4),
         ]);
-        let exceptions = parse_calendar_exceptions(&data);
+        let exceptions = exceptions_of(&data);
         assert_eq!(names(&exceptions), [Some("H"), Some("AB"), Some("X")]);
         assert_eq!(
             exceptions[2].from_date,
@@ -623,6 +784,11 @@ mod task_field {
     pub const ACTUAL_START: i32 = 41;
     pub const ACTUAL_FINISH: i32 = 42;
     pub const PERCENT_COMPLETE: i32 = 32;
+    pub const REMAINING_DURATION: i32 = 31;
+    pub const PHYSICAL_PERCENT_COMPLETE: i32 = 1119;
+    pub const DEADLINE: i32 = 437;
+    pub const SUBPROJECT_TASKS_UNIQUE_ID_OFFSET: i32 = 458;
+    pub const SUBPROJECT_TASK_ID: i32 = 255;
     pub const CALENDAR_UNIQUE_ID: i32 = 401;
     pub const WORK: i32 = 0;
     pub const ACTUAL_WORK: i32 = 2;
@@ -701,6 +867,11 @@ mod task_field {
             ACTUAL_START,
             ACTUAL_FINISH,
             PERCENT_COMPLETE,
+            REMAINING_DURATION,
+            PHYSICAL_PERCENT_COMPLETE,
+            DEADLINE,
+            SUBPROJECT_TASKS_UNIQUE_ID_OFFSET,
+            SUBPROJECT_TASK_ID,
             CALENDAR_UNIQUE_ID,
             WORK,
             ACTUAL_WORK,
@@ -753,13 +924,14 @@ struct TaskBitFlags {
     milestone_mask: i32,
     task_mode_meta2_offset: usize,
     task_mode_mask: i32,
+    active_mask: i32,
 }
 
 /// Bit flag locations vary by MS Project product year. Project 2010 uses
 /// one layout; 2013 and 2016-365 share field positions that differ from
-/// 2010 (they don't fully match each other, but the two fields zaf-mpp
-/// reads, MILESTONE and TASK_MODE, happen to share the same offsets for
-/// both). See `MPP14Reader.PROJECT2010_TASK_META_DATA_BIT_FLAGS` and
+/// 2010 (they don't fully match each other, but the fields zaf-mpp reads,
+/// MILESTONE, TASK_MODE and ACTIVE, happen to share the same offsets for
+/// both). ACTIVE is in the same place as TASK_MODE, with its own mask. See `MPP14Reader.PROJECT2010_TASK_META_DATA_BIT_FLAGS` and
 /// siblings.
 fn task_bit_flags(application_version: u32) -> TaskBitFlags {
     if application_version <= 14 {
@@ -768,6 +940,7 @@ fn task_bit_flags(application_version: u32) -> TaskBitFlags {
             milestone_mask: 0x20,
             task_mode_meta2_offset: 8,
             task_mode_mask: 0x08,
+            active_mask: 0x04,
         }
     } else {
         TaskBitFlags {
@@ -775,12 +948,15 @@ fn task_bit_flags(application_version: u32) -> TaskBitFlags {
             milestone_mask: 0x02,
             task_mode_meta2_offset: 8,
             task_mode_mask: 0x80,
+            active_mask: 0x40,
         }
     }
 }
 
-/// Milestone flag (from FixedMeta) and task mode (from Fixed2Meta).
-fn task_flags(meta: &[u8], meta2: &[u8], bit_flags: &TaskBitFlags) -> (bool, TaskMode) {
+/// Milestone flag (from FixedMeta), task mode and active flag (from
+/// Fixed2Meta). A task whose record has no such flag is active, MPXJ's
+/// default (`Task.defaultActive`).
+fn task_flags(meta: &[u8], meta2: &[u8], bit_flags: &TaskBitFlags) -> (bool, TaskMode, bool) {
     let milestone = get_int(meta, bit_flags.milestone_meta_offset) & bit_flags.milestone_mask != 0;
     let task_mode =
         if get_int(meta2, bit_flags.task_mode_meta2_offset) & bit_flags.task_mode_mask != 0 {
@@ -788,7 +964,9 @@ fn task_flags(meta: &[u8], meta2: &[u8], bit_flags: &TaskBitFlags) -> (bool, Tas
         } else {
             TaskMode::AutoScheduled
         };
-    (milestone, task_mode)
+    let active = meta2.len() <= bit_flags.task_mode_meta2_offset
+        || get_int(meta2, bit_flags.task_mode_meta2_offset) & bit_flags.active_mask != 0;
+    (milestone, task_mode, active)
 }
 
 /// Where earlier slots are zero-length duplicates of this slot (same data
@@ -828,11 +1006,23 @@ fn is_zero_length_duplicate(meta: &FixedMeta, data: &FixedData<'_>, index: usize
     }
 }
 
+/// Whether a task's total slack is within the critical limit, in days.
+///
+/// Converting slack from another unit can land a rounding error above the
+/// limit, so less than a millionth of a day over it is within it. Slack is
+/// stored in tenths of a minute, which is far more than that.
+fn within_limit(slack: MppDuration, limit_days: i32, scale: &DurationScale) -> bool {
+    scale.days(slack) <= f64::from(limit_days) + 1e-6
+}
+
 fn read_tasks(
     container: &mut SliceContainer<'_>,
     project_props: &Props,
     application_version: u32,
+    scale: &DurationScale,
     critical_slack_limit_days: i32,
+    counts: &mut UnreadCounts,
+    text: Rc<TextBudget>,
 ) -> MppResult<Vec<Task>> {
     let dir = format!("{PROJECT_DIR}/TBkndTask");
     if !container.storage_exists(&dir) {
@@ -863,6 +1053,8 @@ fn read_tasks(
     let (actual_finish_block, actual_finish_off) =
         field_map.fixed(task_field::ACTUAL_FINISH, 0, 76);
     let (percent_block, percent_off) = field_map.fixed(task_field::PERCENT_COMPLETE, 0, 90);
+    let (remaining_block, remaining_off) = field_map.fixed(task_field::REMAINING_DURATION, 0, 52);
+    let (deadline_block, deadline_off) = field_map.fixed(task_field::DEADLINE, 0, 122);
     let (calendar_block, calendar_off) = field_map.fixed(task_field::CALENDAR_UNIQUE_ID, 0, 118);
     let (work_block, work_off) = field_map.fixed(task_field::WORK, 0, 126);
     let (actual_work_block, actual_work_off) = field_map.fixed(task_field::ACTUAL_WORK, 0, 134);
@@ -881,6 +1073,18 @@ fn read_tasks(
 
     let name_key = field_map.var(task_field::NAME, task_field::NAME);
     let wbs_key = field_map.var(task_field::WBS, task_field::WBS);
+    let physical_percent_key = field_map.var(
+        task_field::PHYSICAL_PERCENT_COMPLETE,
+        task_field::PHYSICAL_PERCENT_COMPLETE,
+    );
+    let subproject_offset_key = field_map.var(
+        task_field::SUBPROJECT_TASKS_UNIQUE_ID_OFFSET,
+        task_field::SUBPROJECT_TASKS_UNIQUE_ID_OFFSET,
+    );
+    let subproject_task_key = field_map.var(
+        task_field::SUBPROJECT_TASK_ID,
+        task_field::SUBPROJECT_TASK_ID,
+    );
     let notes_key = field_map.var(task_field::NOTES, task_field::NOTES);
     let baseline_start_key = field_map.var(task_field::BASELINE_START, task_field::BASELINE_START);
     let baseline_finish_key =
@@ -942,8 +1146,14 @@ fn read_tasks(
     let fixed2_data = FixedData::parse_with_meta(&fixed2_meta, &fixed2_data_bytes, 0);
 
     let bit_flags = task_bit_flags(application_version);
-    let custom_fields =
-        TaskCustomFields::new(container, PROJECT_DIR, &field_map, application_version)?;
+    let custom_fields = TaskCustomFields::new(
+        container,
+        PROJECT_DIR,
+        &field_map,
+        application_version,
+        *scale,
+        text,
+    )?;
 
     // Smallest record we trust as real, complete task data: enough to
     // cover every field this reader looks up in fixed block 0. Real
@@ -1049,16 +1259,16 @@ fn read_tasks(
 
         let duration_units_raw = get_short(pick(data, data2, dur_units_block), dur_units_off);
         let duration_units = get_duration_time_units(duration_units_raw, TimeUnit::Days);
-        let scheduled_duration = duration_from_raw(
-            get_int(pick(data, data2, sched_dur_block), sched_dur_off) as f64,
+        let scheduled_duration = scale.duration(
+            get_int(pick(data, data2, sched_dur_block), sched_dur_off),
             duration_units,
         );
-        let actual_duration = duration_from_raw(
-            get_int(pick(data, data2, actual_dur_block), actual_dur_off) as f64,
+        let actual_duration = scale.duration(
+            get_int(pick(data, data2, actual_dur_block), actual_dur_off),
             duration_units,
         );
 
-        let (milestone, task_mode) = task_flags(meta, meta2, &bit_flags);
+        let (milestone, task_mode, active) = task_flags(meta, meta2, &bit_flags);
 
         let scheduled_start = get_timestamp(pick(data, data2, sched_start_block), sched_start_off);
         let scheduled_finish =
@@ -1066,7 +1276,7 @@ fn read_tasks(
         let block1_start = get_timestamp(pick(data, data2, start_block), start_off);
         let block1_finish = get_timestamp(pick(data, data2, finish_block), finish_off);
         let manual_duration_raw = get_int(pick(data, data2, manual_dur_block), manual_dur_off);
-        let manual_duration = duration_from_raw(manual_duration_raw as f64, duration_units);
+        let manual_duration = scale.duration(manual_duration_raw, duration_units);
 
         let start = if block1_start.is_none()
             || (scheduled_start.is_some() && task_mode == TaskMode::AutoScheduled)
@@ -1114,10 +1324,10 @@ fn read_tasks(
                 .or_else(|| vars.timestamp(baseline_estimated_finish_key)),
             duration: vars
                 .byte_array(baseline_duration_key)
-                .map(|v| duration_from_raw(get_int(v, 0) as f64, TimeUnit::Days))
+                .map(|v| scale.duration(get_int(v, 0), TimeUnit::Days))
                 .or_else(|| {
                     vars.byte_array(baseline_estimated_duration_key)
-                        .map(|v| duration_from_raw(get_int(v, 0) as f64, TimeUnit::Days))
+                        .map(|v| scale.duration(get_int(v, 0), TimeUnit::Days))
                 }),
             work: work_hours(vars.double(baseline_work_key)),
             cost: hundredths(vars.double(baseline_cost_key)),
@@ -1135,10 +1345,10 @@ fn read_tasks(
                     .or_else(|| vars.timestamp(est_finish_t)),
                 duration: vars
                     .byte_array(duration_t)
-                    .map(|v| duration_from_raw(get_int(v, 0) as f64, TimeUnit::Days))
+                    .map(|v| scale.duration(get_int(v, 0), TimeUnit::Days))
                     .or_else(|| {
                         vars.byte_array(est_duration_t)
-                            .map(|v| duration_from_raw(get_int(v, 0) as f64, TimeUnit::Days))
+                            .map(|v| scale.duration(get_int(v, 0), TimeUnit::Days))
                     }),
                 work: work_hours(vars.double(work_t)),
                 cost: hundredths(vars.double(cost_t)),
@@ -1167,16 +1377,16 @@ fn read_tasks(
         let late_start = get_timestamp(pick(data, data2, late_start_block), late_start_off);
         let early_start = get_timestamp(pick(data, data2, early_start_block), early_start_off);
         let late_finish = get_timestamp(pick(data, data2, late_finish_block), late_finish_off);
-        let free_slack = Some(duration_from_raw(
-            get_int(pick(data, data2, free_slack_block), free_slack_off) as f64,
+        let free_slack = Some(scale.duration(
+            get_int(pick(data, data2, free_slack_block), free_slack_off),
             duration_units,
         ));
-        let start_slack = Some(duration_from_raw(
-            get_int(pick(data, data2, start_slack_block), start_slack_off) as f64,
+        let start_slack = Some(scale.duration(
+            get_int(pick(data, data2, start_slack_block), start_slack_off),
             duration_units,
         ));
-        let finish_slack = Some(duration_from_raw(
-            get_int(pick(data, data2, finish_slack_block), finish_slack_off) as f64,
+        let finish_slack = Some(scale.duration(
+            get_int(pick(data, data2, finish_slack_block), finish_slack_off),
             duration_units,
         ));
 
@@ -1200,9 +1410,10 @@ fn read_tasks(
         };
 
         // Ported from `Task.calculateCritical`, dropping the "no text
-        // override" clause (`Show*Text` fields are out of scope).
+        // override" clause (`Show*Text` fields are out of scope). The limit
+        // is in days and the slack in the task's own units.
         let critical = actual_finish.is_none()
-            && total_slack.is_some_and(|s| s.value <= critical_slack_limit_days as f64)
+            && total_slack.is_some_and(|s| within_limit(s, critical_slack_limit_days, scale))
             && (percent_complete as i64) != 100
             && task_mode == TaskMode::AutoScheduled;
 
@@ -1213,6 +1424,25 @@ fn read_tasks(
             continue;
         }
 
+        // An inserted project has the offset its tasks' unique IDs get in
+        // this file (`SUBPROJECT_TASKS_UNIQUEID_OFFSET`). A task with a
+        // subproject task ID stands for one in another file: `MPP14Reader`
+        // marks it external.
+        let is_set = |key| vars.byte_array(key).is_some_and(|v| get_int(v, 0) != 0);
+        counts.subprojects += usize::from(is_set(subproject_offset_key));
+        counts.external_tasks += usize::from(is_set(subproject_task_key));
+
+        let remaining_data = pick(data, data2, remaining_block);
+        // -1 is no duration, as in `MPPUtility.getAdjustedDuration`.
+        let remaining_duration = (remaining_data.len() >= remaining_off.saturating_add(4))
+            .then(|| get_int(remaining_data, remaining_off))
+            .filter(|&raw| raw != -1)
+            .map(|raw| scale.duration(raw, duration_units));
+        let physical_percent_complete = vars
+            .byte_array(physical_percent_key)
+            .filter(|v| v.len() >= 2)
+            .map(|v| f64::from(get_short(v, 0)));
+
         let custom_fields = custom_fields.read(&vars, data, data2, meta)?;
 
         tasks.push(Task {
@@ -1222,6 +1452,9 @@ fn read_tasks(
             outline_level,
             parent_task_unique_id,
             wbs,
+            activity_id: None,
+            activity_type: None,
+            active,
             start,
             finish,
             actual_start: actual_start_for_slack,
@@ -1231,6 +1464,9 @@ fn read_tasks(
             work,
             actual_work,
             percent_complete,
+            remaining_duration,
+            percent_complete_type: None,
+            physical_percent_complete,
             early_start,
             early_finish,
             late_start,
@@ -1251,7 +1487,13 @@ fn read_tasks(
                 pick(data, data2, constraint_date_block),
                 constraint_date_off,
             ),
+            secondary_constraint_type: None,
+            secondary_constraint_date: None,
+            deadline: get_timestamp(pick(data, data2, deadline_block), deadline_off),
             calendar_unique_id,
+            minutes_per_day: None,
+            minutes_per_week: None,
+            minutes_per_month: None,
             cost,
             actual_cost,
             notes,
@@ -1421,6 +1663,7 @@ fn read_relations(
     container: &mut SliceContainer<'_>,
     tasks: &mut [Task],
     application_version: u32,
+    scale: &DurationScale,
 ) -> MppResult<()> {
     let dir = format!("{PROJECT_DIR}/TBkndCons");
     if !container.storage_exists(&dir) {
@@ -1482,7 +1725,7 @@ fn read_relations(
 
         let relation_type = RelationType::from_mpp(get_short(data, 12));
         let units = get_duration_time_units(get_short(data, duration_units_offset), TimeUnit::Days);
-        let lag = duration_from_raw(get_int(data, duration_offset) as f64, units);
+        let lag = scale.duration(get_int(data, duration_offset), units);
 
         pending.push((
             successor_idx,
@@ -1925,6 +2168,47 @@ mod tests {
     }
 
     #[test]
+    fn critical_limit_is_in_days_whatever_the_slack_is_in() {
+        let scale = DurationScale::new(480, 2400, 20);
+        let within =
+            |value, units, limit| within_limit(MppDuration { value, units }, limit, &scale);
+        // 16 hours and 960 minutes are 2 days.
+        assert!(within(16.0, TimeUnit::Hours, 2));
+        assert!(!within(17.0, TimeUnit::Hours, 2));
+        assert!(within(960.0, TimeUnit::Minutes, 2));
+        // A week is 5 days, a month 20.
+        assert!(!within(1.0, TimeUnit::Weeks, 2));
+        assert!(within(1.0, TimeUnit::Weeks, 5));
+        assert!(!within(1.0, TimeUnit::Months, 5));
+        // An elapsed day is 24 hours, so 3 working days.
+        assert!(!within(1.0, TimeUnit::ElapsedDays, 2));
+        // Slack of exactly the limit is within it, whatever unit it was
+        // stored in, and a tenth of a minute more is not.
+        for (day, week, month) in [(450, 2250, 20), (444, 2220, 21), (1050, 5250, 19)] {
+            let scale = DurationScale::new(day, week, month);
+            for days in 1..=200 {
+                for units in [
+                    TimeUnit::Minutes,
+                    TimeUnit::Hours,
+                    TimeUnit::Days,
+                    TimeUnit::Weeks,
+                    TimeUnit::Months,
+                ] {
+                    let raw = days * day * 10;
+                    assert!(within_limit(scale.duration(raw, units), days, &scale));
+                    assert!(!within_limit(scale.duration(raw + 1, units), days, &scale));
+                }
+            }
+        }
+        // The default limit of 0 is the same in every unit.
+        for units in [TimeUnit::Hours, TimeUnit::Weeks, TimeUnit::ElapsedDays] {
+            assert!(within(0.0, units, 0));
+            assert!(within(-1.0, units, 0));
+            assert!(!within(0.5, units, 0));
+        }
+    }
+
+    #[test]
     fn task_flags_come_from_resolved_slot() {
         // Project 2016 layout: milestone at FixedMeta byte 10 (0x02), task
         // mode at Fixed2Meta byte 8 (0x80).
@@ -1952,7 +2236,7 @@ mod tests {
             m2.byte_array(6).unwrap(),
             &bit_flags,
         );
-        assert_eq!(selected, (false, TaskMode::AutoScheduled));
+        assert_eq!(selected, (false, TaskMode::AutoScheduled, false));
 
         let resolved = resolve_task_meta_index(&m1, &d1, &m2, &d2, 6);
         assert_eq!(resolved, 4);
@@ -1961,7 +2245,10 @@ mod tests {
             m2.byte_array(resolved).unwrap(),
             &bit_flags,
         );
-        assert_eq!(flags, (true, TaskMode::ManuallyScheduled));
+        assert_eq!(flags, (true, TaskMode::ManuallyScheduled, false));
+
+        // With no metadata the task is active.
+        assert!(task_flags(&[], &[], &bit_flags).2);
     }
 
     /// A parent chain `len` tasks deep under the project summary task.

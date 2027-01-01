@@ -8,7 +8,7 @@
 //! `%T` records open a table, `%F` records name its columns, `%R` records
 //! carry rows, and `%E` ends the file. Parsed rows for the tables this
 //! crate models are translated into the shared [`P6Data`] representation;
-//! everything else is skipped.
+//! the rows of some others are counted, and the rest is skipped.
 
 use std::collections::HashMap;
 
@@ -20,7 +20,9 @@ use crate::reader::depth::MAX_NESTING_DEPTH;
 
 /// Read and parse an XER file already loaded into memory.
 pub(crate) fn read_xer_bytes(bytes: &[u8]) -> MppResult<Project> {
-    build_project(parse(bytes)?)
+    let mut data = parse(bytes)?;
+    data.file_len = bytes.len();
+    build_project(data)
 }
 
 /// Character decoding. MPXJ defaults to Windows-1252 and lets callers
@@ -52,7 +54,7 @@ fn cp1252_char(b: u8) -> char {
 /// One parsed `%R` row: column name -> raw field text (empty = absent).
 struct Row<'a> {
     columns: &'a HashMap<String, usize>,
-    fields: Vec<String>,
+    fields: &'a [String],
     decimal_symbol: char,
     group_symbol: char,
 }
@@ -123,10 +125,19 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
     let mut current: Option<String> = None;
     let mut header_currency: Option<String> = None;
     let mut saw_header = false;
+    let mut unread = UnreadCounts::default();
+    // The label and row count of the table being skipped.
+    let mut skipped_table: Option<&'static str> = None;
+    let mut skipped_rows = 0;
 
     for line in text.split(['\n']) {
         let line = line.strip_suffix('\r').unwrap_or(line);
         if line.is_empty() {
+            continue;
+        }
+        // Rows of a table that is not read are only counted.
+        if current.is_none() && saw_header && line.starts_with("%R\t") {
+            skipped_rows += 1;
             continue;
         }
         let record = tokenize(line);
@@ -141,6 +152,11 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
             }
             "%T" => {
                 let name = record.get(1).map(|n| n.to_lowercase()).unwrap_or_default();
+                if let Some(what) = skipped_table {
+                    unread.add(what, skipped_rows);
+                }
+                skipped_rows = 0;
+                skipped_table = unread_table(&name);
                 if REQUIRED_TABLES.contains(&name.as_str()) {
                     tables.entry(name.clone()).or_default();
                     current = Some(name);
@@ -183,6 +199,10 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
         });
     }
 
+    if let Some(what) = skipped_table {
+        unread.add(what, skipped_rows);
+    }
+
     // Default currency: the currtype row whose short name matches the
     // header's currency, ported from XerFile.processCurrency. It supplies
     // both the project currency properties and the separators used to
@@ -196,7 +216,7 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
         for fields in &currtype.rows {
             let row = Row {
                 columns: &currtype.columns,
-                fields: fields.clone(),
+                fields,
                 decimal_symbol: '.',
                 group_symbol: ',',
             };
@@ -228,6 +248,7 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
         currency_symbol,
         currency_code,
         currency_digits,
+        unread,
         ..P6Data::default()
     };
 
@@ -236,7 +257,7 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
             for fields in &table.rows {
                 let row = Row {
                     columns: &table.columns,
-                    fields: fields.clone(),
+                    fields,
                     decimal_symbol,
                     group_symbol,
                 };
@@ -245,21 +266,53 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
         }
     };
 
+    // How out-of-sequence progress is scheduled, by project. Ported from
+    // `TableProjectReader.processScheduleOptions`: retained logic, else
+    // progress override, else actual dates. Oracle's XER import/export data
+    // map for projects lists the same two columns in SCHEDOPTIONS.
+    let mut progress_modes: HashMap<Option<i32>, ProgressMode> = HashMap::new();
+    for_each(
+        "schedoptions",
+        Box::new(|row| {
+            // Without the first column the row does not say.
+            if row.str("sched_retained_logic").is_none() {
+                return;
+            }
+            let mode = if row.flag("sched_retained_logic") {
+                ProgressMode::RetainedLogic
+            } else if row.flag("sched_progress_override") {
+                ProgressMode::ProgressOverride
+            } else {
+                ProgressMode::ActualDates
+            };
+            progress_modes.insert(row.i32("proj_id"), mode);
+        }),
+    );
+
     for_each(
         "project",
         Box::new(|row| {
+            let proj_id = row.i32("proj_id");
             data.projects.push(P6Project {
-                proj_id: row.i32("proj_id"),
+                proj_id,
                 short_name: row.string("proj_short_name"),
+                name: None,
                 export_flag: row.flag("export_flag"),
                 last_recalc_date: row.datetime("last_recalc_date"),
                 plan_start_date: row.datetime("plan_start_date"),
                 scd_end_date: row.datetime("scd_end_date"),
+                // "Must Finish By" in Oracle's data map, and in MPXJ.
+                plan_end_date: row.datetime("plan_end_date"),
+                progress_mode: progress_modes.get(&proj_id).copied(),
+                baseline_id: None,
                 critical_drtn_hr_cnt: row.f64("critical_drtn_hr_cnt"),
-                // "CT_Drivpath" = longest path, "CT_TotFloat" = total float,
-                // ported from CriticalActivityTypeHelper.
-                critical_path_type_is_longest_path: row.str("critical_path_type")
-                    == Some("CT_Drivpath"),
+                // "CT_DrivPath" = longest path, "CT_TotFloat" = total float,
+                // ported from CriticalActivityTypeHelper, which spells the
+                // first one this way. Accepted in any case: no file with
+                // the longest path setting was found to check it against.
+                critical_path_type_is_longest_path: row
+                    .str("critical_path_type")
+                    .is_some_and(|t| t.trim().eq_ignore_ascii_case("CT_DrivPath")),
                 total_float_type: TotalFloatType::default(),
                 lag_calendar: LagCalendar::default(),
                 clndr_id: row.i32("clndr_id"),
@@ -339,8 +392,14 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
                 at_completion_drtn_hr_cnt: None,
                 actual_drtn_hr_cnt: None,
                 duration_pct_complete: None,
+                complete_pct_type: row.string("complete_pct_type"),
+                phys_complete_pct: row.f64("phys_complete_pct"),
+                units_pct_complete: None,
+                pct_complete: None,
                 act_start_date: row.datetime("act_start_date"),
                 act_end_date: row.datetime("act_end_date"),
+                suspend_date: row.datetime("suspend_date"),
+                resume_date: row.datetime("resume_date"),
                 restart_date: row.datetime("restart_date"),
                 reend_date: row.datetime("reend_date"),
                 target_start_date: row.datetime("target_start_date"),
@@ -354,6 +413,8 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
                 expect_end_date: None,
                 cstr_type: row.string("cstr_type"),
                 cstr_date: row.datetime("cstr_date"),
+                cstr_type2: row.string("cstr_type2"),
+                cstr_date2: row.datetime("cstr_date2"),
                 total_float_hr_cnt: row.f64("total_float_hr_cnt"),
                 free_float_hr_cnt: row.f64("free_float_hr_cnt"),
                 calculated_float: None,
@@ -381,6 +442,9 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
                 pred_task_id,
                 pred_type: row.string("pred_type"),
                 lag_hr_cnt: row.f64("lag_hr_cnt"),
+                proj_id: row.i32("proj_id"),
+                pred_proj_id: row.i32("pred_proj_id"),
+                names: None,
             });
         }),
     );
@@ -470,11 +534,42 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
     Ok(data)
 }
 
+/// What the rows of a table that is not read are, for the tables that add
+/// something to an activity, resource or project. Table names and meanings
+/// are from Oracle's XER import/export data map. Tables of definitions, such
+/// as the codes that could be assigned, are not listed: the file has them
+/// whether anything uses them or not.
+fn unread_table(name: &str) -> Option<&'static str> {
+    match name {
+        "taskactv" => Some("activity code assignments"),
+        "projpcat" => Some("project code assignments"),
+        "rsrcrcat" => Some("resource code assignments"),
+        "udfvalue" => Some("user field values"),
+        "taskmemo" | "wbsmemo" => Some("notebook entries"),
+        "taskproc" => Some("steps"),
+        "projcost" => Some("expenses"),
+        "taskdoc" => Some("document links"),
+        "prorisk" => Some("risks"),
+        "projissu" => Some("issues"),
+        "taskfin" | "trsrcfin" => Some("past period actuals"),
+        "wbsstep" => Some("WBS milestones"),
+        _ => None,
+    }
+}
+
 /// Tables this reader consumes; every other `%T` section is skipped
 /// wholesale, mirroring XerFile's required-tables filter.
 const REQUIRED_TABLES: &[&str] = &[
-    "project", "calendar", "projwbs", "task", "taskpred", "rsrc", "rsrcrate", "taskrsrc",
+    "project",
+    "calendar",
+    "projwbs",
+    "task",
+    "taskpred",
+    "rsrc",
+    "rsrcrate",
+    "taskrsrc",
     "currtype",
+    "schedoptions",
 ];
 
 /// Split one line into fields on tabs, honouring XER's quoting rules,
@@ -612,7 +707,7 @@ mod tests {
         s.push_str("%R\t500\tY\tStandard 5 Day\t\t(0||CalendarData()((0||DaysOfWeek()((0||1()())(0||2()((0||0(s|08:00|f|16:00)())))(0||3()((0||0(s|08:00|f|16:00)())))(0||4()((0||0(s|08:00|f|16:00)())))(0||5()((0||0(s|08:00|f|16:00)())))(0||6()((0||0(s|08:00|f|16:00)())))(0||7()())))(0||Exceptions()((0||0(d|45292)())))))\t8\t40\t172\r\n");
         s.push_str("%T\tPROJECT\r\n");
         s.push_str("%F\tproj_id\tproj_short_name\texport_flag\tlast_recalc_date\tplan_start_date\tscd_end_date\tcritical_drtn_hr_cnt\tcritical_path_type\tclndr_id\tname_sep_char\r\n");
-        s.push_str("%R\t100\tPRJ1\tY\t2023-04-17 08:00\t2023-04-17 08:00\t2023-06-30 16:00\t0\tCT_TotFloat\t500\t.\r\n");
+        s.push_str("%R\t100\tPRJ1\tY\t2023-04-20 08:00\t2023-04-17 08:00\t2023-06-30 16:00\t0\tCT_TotFloat\t500\t.\r\n");
         s.push_str("%T\tPROJWBS\r\n");
         s.push_str("%F\twbs_id\tparent_wbs_id\tproj_id\twbs_name\twbs_short_name\tseq_num\r\n");
         s.push_str("%R\t1000\t\t100\tSample Project\tPRJ1\t1\r\n");
@@ -644,7 +739,7 @@ mod tests {
         // Properties.
         let p = &project.properties;
         assert_eq!(p.title.as_deref(), Some("Sample Project"));
-        assert_eq!(p.status_date.unwrap().to_string(), "2023-04-17T08:00:00");
+        assert_eq!(p.status_date.unwrap().to_string(), "2023-04-20T08:00:00");
         assert_eq!(p.minutes_per_day, 480);
         assert_eq!(p.minutes_per_week, 2400);
         assert_eq!(p.currency_code.as_deref(), Some("USD"));
@@ -673,7 +768,7 @@ mod tests {
         assert_eq!(dig.actual_start.unwrap().to_string(), "2023-04-17T08:00:00");
         // Duration % complete: (40 - 16) * 100 / 40 = 60.
         assert!((dig.percent_complete - 60.0).abs() < 1e-9);
-        // Actual duration 24h, at-completion 40h.
+        // Three days to the data date, and 16h to go.
         assert!((dig.actual_duration.unwrap().value - 24.0).abs() < 1e-9);
         assert!((dig.duration.unwrap().value - 40.0).abs() < 1e-9);
         // Work: 24 actual + 16 remaining.
@@ -749,6 +844,24 @@ mod tests {
             "2024-01-01"
         );
         assert!(!cal.exceptions[0].working);
+    }
+
+    #[test]
+    fn longest_path_setting_uses_the_driving_path_flag() {
+        // The first activity is on the driving path, the milestone is not.
+        // Each has the float that says the opposite.
+        let sample = sample_xer()
+            .replace("\t0\t0\tY\t24\t", "\t80\t80\tY\t24\t")
+            .replace("\t8\t8\tN\t", "\t-8\t0\tN\t");
+        for code in ["CT_DrivPath", "CT_Drivpath", "CT_DRIVPATH"] {
+            let xer = sample.replace("CT_TotFloat", code);
+            let project = read_xer_bytes(xer.as_bytes()).expect("parse");
+            assert!(project.tasks[2].critical, "{code}");
+            assert!(!project.tasks[3].critical, "{code}");
+        }
+        let by_float = read_xer_bytes(sample.as_bytes()).expect("parse");
+        assert!(!by_float.tasks[2].critical);
+        assert!(by_float.tasks[3].critical);
     }
 
     #[test]

@@ -65,8 +65,8 @@ fn parse_via_library_buffer(bytes: &[u8]) -> serde_json::Value {
 }
 
 #[test]
-fn abi_version_is_one() {
-    assert_eq!(ZAF_MPP_ABI_VERSION, 1);
+fn abi_version_is_two() {
+    assert_eq!(ZAF_MPP_ABI_VERSION, 2);
     assert_eq!(zaf_mpp_abi_version(), ZAF_MPP_ABI_VERSION);
 }
 

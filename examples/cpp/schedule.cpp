@@ -45,7 +45,8 @@ private:
 // A real program would read each batch with a JSON library, such as
 // nlohmann/json or simdjson. To need none, this example only looks for keys.
 // That is safe for these few: a quote inside a JSON string is always written
-// as \", so "title": with its quotes can only be a key.
+// as \", so "title": with its quotes can only be a key. And of all that a task
+// holds, only the task itself has an "id", which comes just before its "name".
 //
 // Moves `json` to what follows `key`, or makes it empty.
 bool skip_past(std::string_view& json, std::string_view key) {
@@ -90,8 +91,7 @@ int main(int argc, char** argv) try {
         }
         std::string_view json = batch;
         skip_past(json, "\"tasks\":[");
-        while (printed < 5 && printed < tasks && skip_past(json, "{\"unique_id\":")) {
-            skip_past(json, "\"id\":");
+        while (printed < 5 && printed < tasks && skip_past(json, "\"id\":")) {
             std::cout << std::stol(std::string(json.substr(0, 20))) << ": ";
             skip_past(json, "\"name\":");
             std::cout << string_at(json) << '\n';

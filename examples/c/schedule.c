@@ -14,7 +14,8 @@
 /* A real program would read each text with a JSON library, such as cJSON or
  * yyjson. To need none, this example only looks for keys. That is safe for
  * these few: a quote inside a JSON string is always written as \", so
- * "title": with its quotes can only be a key. */
+ * "title": with its quotes can only be a key. And of all that a task holds,
+ * only the task itself has an "id", which comes just before its "name". */
 static const char *value_of(const char *json, const char *key) {
     const char *found = strstr(json, key);
     return found == NULL ? NULL : found + strlen(key);
@@ -87,11 +88,9 @@ int main(int argc, char **argv) {
             }
             const char *task = value_of(text, "\"tasks\":[");
             while (printed < 5 && printed < tasks && task != NULL &&
-                   (task = value_of(task, "{\"unique_id\":")) != NULL) {
-                const char *id = value_of(task, "\"id\":");
-                if (id == NULL) break;
-                printf("%ld: ", strtol(id, NULL, 10));
-                print_string(value_of(id, "\"name\":"));
+                   (task = value_of(task, "\"id\":")) != NULL) {
+                printf("%ld: ", strtol(task, NULL, 10));
+                print_string(value_of(task, "\"name\":"));
                 printed++;
             }
         }

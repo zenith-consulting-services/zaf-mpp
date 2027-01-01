@@ -87,7 +87,9 @@ public class Schedule {
     // A real program would read each batch with a JSON library, such as
     // Jackson or Gson. To need none, this example only looks for keys. That is
     // safe for these few: a quote inside a JSON string is always written as
-    // \", so "title": with its quotes can only be a key.
+    // \", so "title": with its quotes can only be a key. And of all that a task
+    // holds, only the task itself has an "id", which comes just before its
+    // "name".
 
     /** Where the value of the next `key` starts, or -1. */
     static int valueOf(String json, String key, int from) {
@@ -142,10 +144,9 @@ public class Schedule {
                     }
                     int at = valueOf(json, "\"tasks\":[", 0);
                     while (printed < 5 && printed < tasks
-                            && (at = valueOf(json, "{\"unique_id\":", at)) >= 0) {
-                        int id = valueOf(json, "\"id\":", at);
-                        String name = stringAt(json, valueOf(json, "\"name\":", id));
-                        out.println(numberAt(json, id) + ": " + name);
+                            && (at = valueOf(json, "\"id\":", at)) >= 0) {
+                        String name = stringAt(json, valueOf(json, "\"name\":", at));
+                        out.println(numberAt(json, at) + ": " + name);
                         printed++;
                     }
                 }

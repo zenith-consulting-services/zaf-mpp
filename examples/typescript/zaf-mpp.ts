@@ -46,6 +46,7 @@ export function* readInBatches(zaf: ZafMpp, file: Uint8Array): Generator<Batch> 
   const stream = zaf.zaf_mpp_stream_open(input, file.length, OMIT_EMPTY) >>> 0;
   zaf.zaf_mpp_dealloc(input, file.length);
 
+  let trapped = false;
   try {
     for (;;) {
       const text = zaf.zaf_mpp_stream_next(stream) >>> 0;
@@ -58,8 +59,12 @@ export function* readInBatches(zaf: ZafMpp, file: Uint8Array): Generator<Batch> 
       if (envelope.error) throw new Error(`${envelope.error.kind}: ${envelope.error.message}`);
       yield envelope.ok;
     }
+  } catch (error) {
+    trapped = error instanceof WebAssembly.RuntimeError;
+    throw error;
   } finally {
-    // Also when the caller leaves its loop early.
-    zaf.zaf_mpp_stream_close(stream);
+    // Also when the caller leaves its loop early. Not after a trap: the module
+    // is of no more use then, and a second error would hide the first.
+    if (!trapped) zaf.zaf_mpp_stream_close(stream);
   }
 }

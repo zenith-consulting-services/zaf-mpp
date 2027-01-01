@@ -5,7 +5,7 @@
 # Builds and runs the programs in examples/ and compares what they print. Run
 # it by hand, before a release that changes the C interface. A language whose
 # tools are not installed is skipped; nothing is installed or downloaded
-# except by cargo. Exits with 1 if an example fails.
+# except by cargo and dotnet. Exits with 1 if an example fails.
 #
 # Usage: scripts/check-examples.sh [rust] [c] [cpp] [csharp] [java]
 #                                  [typescript] [python]      (default: all)
@@ -50,6 +50,9 @@ project() {
   printf '%%T\tPROJWBS\n%%F\twbs_id\tproj_id\twbs_name\n%%R\t1\t1\tCaf\303\251 "A\\B"\n'
   printf '%%T\tTASK\n%%F\ttask_id\tproj_id\twbs_id\ttask_name\n'
   awk 'BEGIN { for (i = 10; i < 6010; i++) printf "%%R\t%d\t1\t1\t%s\n", i, (i == 11 ? "" : "Pour \"slab\" " i) }'
+  # Links near the start: an example must not take a link for a task.
+  printf '%%T\tTASKPRED\n%%F\ttask_pred_id\ttask_id\tpred_task_id\tpred_type\n'
+  for i in 10 11 12 13; do printf '%%R\t%d\t%d\t%d\tPR_FS\n' "$i" "$((i + 1))" "$i"; done
 } > "$WORK/large.xer"
 project > "$WORK/empty.xer"
 echo "no schedule" > "$WORK/broken.xer"

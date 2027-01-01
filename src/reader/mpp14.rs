@@ -1548,8 +1548,11 @@ fn link_hierarchy(tasks: &mut [Task]) {
     for task in tasks.iter_mut() {
         task.summary = parents.binary_search(&task.unique_id).is_ok();
     }
-    // Sorts a list of the IDs, then moves each task once: they are large.
-    tasks.sort_by_cached_key(|t| t.id);
+    // Most files are in order already. Otherwise this sorts a list of the IDs
+    // and then moves each task once: they are large.
+    if !tasks.is_sorted_by_key(|t| t.id) {
+        tasks.sort_by_cached_key(|t| t.id);
+    }
 }
 
 /// Ported from `Task.generateWBS`: real MPP files rarely store an explicit

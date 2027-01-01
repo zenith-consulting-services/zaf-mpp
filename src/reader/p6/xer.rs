@@ -13,7 +13,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use super::structured_text;
+use super::structured_text::{self, StructuredTextRecord};
 use super::*;
 use crate::error::{corrupt, MppError, MppResult};
 use crate::model::Project;
@@ -88,9 +88,9 @@ impl<'a> Row<'_, 'a> {
     fn f64(&self, column: usize) -> Option<f64> {
         let raw = trim(self.str(column)?);
         let Separators { decimal, group } = self.separators;
-        if let Some(value) = plain_number(raw) {
-            // Unless what was read as a point means something else.
-            if decimal == '.' && group == ',' {
+        // `plain_number` takes a point as the decimal separator.
+        if decimal == '.' && group == ',' {
+            if let Some(value) = plain_number(raw) {
                 return Some(value);
             }
         }
@@ -961,7 +961,31 @@ fn apply_calendar_data(
         return Ok(all_read);
     };
 
-    if let Some(days) = base.child("DaysOfWeek") {
+    let days_of_week = base.child("DaysOfWeek");
+    let exceptions = base.child("Exceptions");
+
+    // A list under another name, under none, or given twice is lost, and so
+    // are exceptions in a record other than the one chosen. VIEW is a
+    // display setting. Having no list of days is normal: P6 then has its
+    // default week.
+    let is_list = |r: &&StructuredTextRecord| !r.children.is_empty();
+    let is_read = |r: &StructuredTextRecord| {
+        [days_of_week, exceptions]
+            .into_iter()
+            .flatten()
+            .any(|read| std::ptr::eq(read, r))
+    };
+    all_read &= !base
+        .children
+        .iter()
+        .filter(is_list)
+        .any(|r| !is_read(r) && r.record_name.as_deref() != Some("VIEW"));
+    all_read &= !records()
+        .filter_map(|r| r.child("Exceptions"))
+        .filter(is_list)
+        .any(|r| !is_read(r));
+
+    if let Some(days) = days_of_week {
         for day in &days.children {
             let Some(index) = day
                 .record_name
@@ -984,17 +1008,9 @@ fn apply_calendar_data(
                 slot.ranges = Vec::new();
             }
         }
-    } else {
-        // No list of days is normal: P6 then has its default week. A list
-        // under another name, or under none, is not. VIEW is a display
-        // setting.
-        let known = ["Exceptions", "VIEW"];
-        all_read &= !base.children.iter().any(|c| {
-            !c.children.is_empty() && !c.record_name.as_deref().is_some_and(|n| known.contains(&n))
-        });
     }
 
-    if let Some(exceptions) = base.child("Exceptions") {
+    if let Some(exceptions) = exceptions {
         for exception in &exceptions.children {
             let date = exception
                 .attribute("d")
@@ -1029,10 +1045,7 @@ fn exception_date(days_from_epoch: i64) -> Option<MppDate> {
 /// and `f` attributes. Incomplete or unparseable records are skipped,
 /// matching MPXJ's lenient calendar handling, and clear `all_read` unless
 /// they have no times at all.
-fn hour_ranges(
-    records: &[structured_text::StructuredTextRecord],
-    all_read: &mut bool,
-) -> Vec<(u32, u32)> {
+fn hour_ranges(records: &[StructuredTextRecord], all_read: &mut bool) -> Vec<(u32, u32)> {
     let mut ranges = Vec::with_capacity(records.len());
     for record in records {
         let start = record.attribute("s").unwrap_or_default();

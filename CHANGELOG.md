@@ -85,10 +85,10 @@
 
 ### Performance
 
-- XER files are read in about a sixth of the time and with about half the
-  memory: fields are borrowed from the file's text until a value is kept, and
-  dates, numbers and working time are worked out without intermediate text.
-- MPP files take about a quarter less time.
+- XER files are read much faster and with much less memory: fields are
+  borrowed from the file's text until a value is kept, and dates, numbers and
+  working time are worked out without intermediate text.
+- MPP files are read faster, with fewer searches and copies.
 - The C interface writes its JSON straight into one buffer.
 
 ### Limits

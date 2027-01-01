@@ -98,8 +98,8 @@
 //! One version of this library gives the same bytes for the same file, call
 //! and flags: in every batch, with the same batch boundaries, in every run and
 //! process and on every platform, WebAssembly too. Nothing in the output
-//! depends on time, memory, threads or the order of a hash map (the maps are
-//! seeded at random; none is iterated where its order could show). Another
+//! depends on time, memory, threads or the order of a hash map (their seeds
+//! can differ from run to run; none is iterated where its order could show). Another
 //! version may give other bytes and other boundaries. The exceptions are
 //! failures of the process and not of the file: a `panic` error, running out
 //! of memory, and a length that is too large for the platform.

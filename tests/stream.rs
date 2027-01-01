@@ -363,7 +363,7 @@ fn write_digests() {
     }
 }
 
-/// The reader's maps have new random numbers in every map and every process.
+/// On native targets the reader's maps have new random seeds in every process.
 /// None of that may reach the output or move the end of a text.
 #[test]
 fn every_run_and_every_process_gives_the_same_bytes() {

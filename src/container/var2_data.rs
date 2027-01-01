@@ -12,7 +12,8 @@
 //! instead, which sidesteps that complexity while producing the same map.
 
 use crate::util::{
-    get_int, get_long, get_short, get_string, get_timestamp, get_unicode_string, MppDateTime,
+    get_int, get_long, get_short, get_string, get_timestamp, get_unicode_string, IdFilter,
+    MppDateTime,
 };
 
 use super::var_meta::VarMeta;
@@ -85,9 +86,11 @@ impl<'a> Var2Data<'a> {
     /// the same unique ID: each lookup then searches only that entity's
     /// entries. Returns the same values as the `(id, field_type)` methods.
     pub(crate) fn entity(&self, id: i32) -> EntityVars<'_, 'a> {
+        let entries = self.meta.entity(id);
         EntityVars {
             var_data: self,
-            entries: self.meta.entity(id),
+            entries,
+            types: IdFilter::new(entries.iter().map(|e| e.1)),
         }
     }
 
@@ -100,10 +103,15 @@ impl<'a> Var2Data<'a> {
 pub(crate) struct EntityVars<'v, 'a> {
     var_data: &'v Var2Data<'a>,
     entries: &'v [(i32, i32, i32)],
+    /// Their field types: most of what is looked up is not there.
+    types: IdFilter<4>,
 }
 
 impl<'a> EntityVars<'_, 'a> {
     pub fn byte_array(&self, field_type: i32) -> Option<&'a [u8]> {
+        if !self.types.may_contain(field_type) {
+            return None;
+        }
         let offset = self
             .entries
             .binary_search_by_key(&field_type, |e| e.1)
@@ -114,10 +122,6 @@ impl<'a> EntityVars<'_, 'a> {
 
     pub fn unicode_string(&self, field_type: i32) -> Option<String> {
         decode_unicode_string(self.byte_array(field_type))
-    }
-
-    pub fn string(&self, field_type: i32) -> Option<String> {
-        decode_string(self.byte_array(field_type))
     }
 
     pub fn timestamp(&self, field_type: i32) -> Option<MppDateTime> {

@@ -24,6 +24,12 @@ use crate::util::{days_in_month, get_byte, get_short, MppDate};
 /// years falls on about 7,800.
 pub(crate) const MAX_RECURRING_DAYS: usize = 1_000_000;
 
+/// What an exception that gives one range or day counts for in the file's
+/// [`TextBudget`], beside its name: about its size in the output. One that is
+/// stored once in the file takes 92 bytes or more there, for which the budget
+/// allows several times this, so only copies can use the budget up.
+const EXCEPTION_SIZE: usize = 256;
+
 /// How an exception repeats. Weekdays are numbered from Sunday = 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Recurrence {
@@ -212,7 +218,8 @@ fn nth_weekday(first: MppDate, nth: i32, weekday: i64) -> MppDate {
 /// first, in file order, then the single days in date order.
 ///
 /// `budget` is what is left of [`MAX_RECURRING_DAYS`] for the file. Each day
-/// gets a copy of the exception's name, which is counted in `text`.
+/// gets a copy of the exception's name, which is counted in `text`, as the
+/// other exceptions are.
 pub(crate) fn expand(
     exceptions: Vec<(CalendarException, Option<Recurrence>)>,
     budget: &mut usize,
@@ -221,6 +228,11 @@ pub(crate) fn expand(
     let charge = |exception: &CalendarException| {
         let name = exception.name.as_ref().map_or(0, String::len);
         text.charge("calendar exception names", name)
+    };
+    // Calendars can share one record, and each gets a copy.
+    let charge_one = |exception: &CalendarException| {
+        text.charge("calendar exceptions", EXCEPTION_SIZE)?;
+        charge(exception)
     };
     let mut ranges = Vec::new();
     let mut repeats = Vec::new();
@@ -236,7 +248,7 @@ pub(crate) fn expand(
                 // As in MPXJ, a repeat that falls on one day counts as a
                 // plain exception.
                 if let [day] = days[..] {
-                    charge(&exception)?;
+                    charge_one(&exception)?;
                     ranges.push(CalendarException {
                         from_date: Some(day),
                         to_date: Some(day),
@@ -247,8 +259,7 @@ pub(crate) fn expand(
                 }
             }
             _ => {
-                // Calendars can share one record, so these count too.
-                charge(&exception)?;
+                charge_one(&exception)?;
                 ranges.push(exception);
             }
         }
@@ -533,5 +544,24 @@ mod tests {
         )];
         let error = expand(plain, &mut 1, &TextBudget::for_file(0)).unwrap_err();
         assert_eq!(error.kind(), "output_too_large");
+    }
+
+    /// Calendars that share one record each get its exceptions.
+    #[test]
+    fn exceptions_shared_by_many_calendars_are_limited() {
+        let once = Recurrence::Daily { every: 7 };
+        for recurrence in [None, Some(once)] {
+            let calendar = || vec![(exception("2020-01-01", "2020-01-02", ""), recurrence); 1_000];
+            // 100 KB in the file, for one calendar.
+            let text = TextBudget::for_file(100_000);
+            let mut days = MAX_RECURRING_DAYS;
+            let read = (0..1_000)
+                .map(|_| expand(calendar(), &mut days, &text))
+                .take_while(Result::is_ok)
+                .count();
+            assert_eq!(read, 10);
+            let error = expand(calendar(), &mut days, &text).unwrap_err();
+            assert_eq!(error.kind(), "output_too_large");
+        }
     }
 }

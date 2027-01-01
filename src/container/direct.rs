@@ -49,8 +49,9 @@ fn u64_at(bytes: &[u8], offset: usize) -> Option<u64> {
     ))
 }
 
-struct DirEntry {
-    name: String,
+struct DirEntry<'a> {
+    /// UTF-16LE, without its terminator.
+    name: &'a [u8],
     obj_type: u8,
     left_sibling: u32,
     right_sibling: u32,
@@ -67,7 +68,7 @@ pub(crate) struct DirectReader<'a> {
     minifat: Vec<u32>,
     /// Regular sector chain holding the mini stream (the root entry's).
     mini_stream_sectors: Vec<u32>,
-    dir_entries: Vec<DirEntry>,
+    dir_entries: Vec<DirEntry<'a>>,
 }
 
 impl<'a> DirectReader<'a> {
@@ -212,11 +213,27 @@ impl<'a> DirectReader<'a> {
 
     /// The full sector `sector_id`, if it lies entirely within the file.
     fn sector(&self, sector_id: u32) -> Option<&'a [u8]> {
+        let start = self.sector_offset(sector_id)?;
+        self.bytes.get(start..start + self.sector_len)
+    }
+
+    /// Where the sector `sector_id` starts, if it lies entirely within the
+    /// file.
+    fn sector_offset(&self, sector_id: u32) -> Option<usize> {
         if sector_id >= self.num_sectors {
             return None;
         }
         let start = (sector_id as usize + 1).checked_mul(self.sector_len)?;
-        self.bytes.get(start..start.checked_add(self.sector_len)?)
+        (start.checked_add(self.sector_len)? <= self.bytes.len()).then_some(start)
+    }
+
+    /// Where the mini sector `mini_id` starts.
+    fn mini_sector_offset(&self, mini_id: u32) -> Option<usize> {
+        let per_sector = self.sector_len / MINI_SECTOR_LEN;
+        let sector_id = *self
+            .mini_stream_sectors
+            .get(mini_id as usize / per_sector)?;
+        Some(self.sector_offset(sector_id)? + (mini_id as usize % per_sector) * MINI_SECTOR_LEN)
     }
 
     /// Every sector in the FAT chain starting at `start`, following the
@@ -228,7 +245,7 @@ impl<'a> DirectReader<'a> {
     /// Directory entry for a `/`-separated path, found the way
     /// `cfb`'s `stream_id_for_name_chain` does: a binary-tree descent of
     /// each storage's children by CFB name order.
-    fn find(&self, path: &str) -> Option<&DirEntry> {
+    fn find(&self, path: &str) -> Option<&DirEntry<'a>> {
         let mut id = ROOT_STREAM_ID;
         for name in path.split('/').filter(|n| !n.is_empty()) {
             if name == "." || name == ".." {
@@ -242,7 +259,7 @@ impl<'a> DirectReader<'a> {
                 }
                 steps += 1;
                 let entry = self.dir_entries.get(id as usize)?;
-                match compare_names(name, &entry.name)? {
+                match compare_names(name, entry.name)? {
                     Ordering::Equal => break,
                     Ordering::Less => id = entry.left_sibling,
                     Ordering::Greater => id = entry.right_sibling,
@@ -264,47 +281,34 @@ impl<'a> DirectReader<'a> {
         if len == 0 {
             return Some(Cow::Borrowed(&[]));
         }
-        // File offset of each piece of the stream, in order.
-        let (piece_len, offsets): (usize, Vec<usize>) = if entry.stream_len < MINI_STREAM_CUTOFF {
-            let chain = follow_chain(&self.minifat, entry.start_sector)?;
-            let needed = len.div_ceil(MINI_SECTOR_LEN);
-            if chain.len() < needed {
-                return None;
-            }
-            let per_sector = self.sector_len / MINI_SECTOR_LEN;
-            let mut offsets = Vec::with_capacity(needed);
-            for &mini_id in &chain[..needed] {
-                let sector_id = *self
-                    .mini_stream_sectors
-                    .get(mini_id as usize / per_sector)?;
-                let sector = self.sector(sector_id)?;
-                let within = (mini_id as usize % per_sector) * MINI_SECTOR_LEN;
-                let base = sector.as_ptr() as usize - self.bytes.as_ptr() as usize;
-                offsets.push(base + within);
-            }
-            (MINI_SECTOR_LEN, offsets)
+        let mini = entry.stream_len < MINI_STREAM_CUTOFF;
+        let (table, piece_len) = if mini {
+            (&self.minifat, MINI_SECTOR_LEN)
         } else {
-            let chain = self.chain(entry.start_sector)?;
-            let needed = len.div_ceil(self.sector_len);
-            if chain.len() < needed {
-                return None;
+            (&self.fat, self.sector_len)
+        };
+        let chain = follow_chain(table, entry.start_sector)?;
+        let pieces = chain.get(..len.div_ceil(piece_len))?;
+        let offset = |id: u32| {
+            if mini {
+                self.mini_sector_offset(id)
+            } else {
+                self.sector_offset(id)
             }
-            let mut offsets = Vec::with_capacity(needed);
-            for &sector_id in &chain[..needed] {
-                let sector = self.sector(sector_id)?;
-                offsets.push(sector.as_ptr() as usize - self.bytes.as_ptr() as usize);
-            }
-            (self.sector_len, offsets)
         };
 
-        let contiguous = offsets.windows(2).all(|w| w[1] == w[0] + piece_len);
+        let start = offset(pieces[0])?;
+        let mut contiguous = true;
+        for (i, &id) in pieces.iter().enumerate() {
+            contiguous &= offset(id)? == start + i * piece_len;
+        }
         if contiguous {
-            let start = offsets[0];
             return self.bytes.get(start..start + len).map(Cow::Borrowed);
         }
         let mut out = Vec::with_capacity(len);
-        for &offset in &offsets {
+        for &id in pieces {
             let take = piece_len.min(len - out.len());
+            let offset = offset(id)?;
             out.extend_from_slice(self.bytes.get(offset..offset + take)?);
         }
         Some(Cow::Owned(out))
@@ -364,7 +368,7 @@ fn follow_chain(table: &[u32], start: u32) -> Option<Vec<u32>> {
     Some(ids)
 }
 
-fn read_dir_entry(raw: &[u8], stream_len_mask: u64) -> Option<DirEntry> {
+fn read_dir_entry(raw: &[u8], stream_len_mask: u64) -> Option<DirEntry<'_>> {
     let name_len_bytes = u16_at(raw, 64)? as usize;
     if name_len_bytes > 64 || !name_len_bytes.is_multiple_of(2) {
         return None;
@@ -374,11 +378,7 @@ fn read_dir_entry(raw: &[u8], stream_len_mask: u64) -> Option<DirEntry> {
     } else {
         0
     };
-    let units: Vec<u16> = raw[..name_len_chars * 2]
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
-        .collect();
-    let name = String::from_utf16(&units).ok()?;
+    let name = &raw[..name_len_chars * 2];
     let obj_type = raw[66];
     let (start_sector, stream_len) = if obj_type == 1 {
         // Storage: `cfb` treats both as zero.
@@ -402,17 +402,17 @@ fn read_dir_entry(raw: &[u8], stream_len_mask: u64) -> Option<DirEntry> {
 /// comparison. `None` for non-ASCII names, whose ordering `cfb` derives
 /// from UTF-16 uppercasing rules not reproduced here; the lookup then
 /// falls back to `cfb`.
-fn compare_names(name1: &str, name2: &str) -> Option<Ordering> {
-    if !(name1.is_ascii() && name2.is_ascii()) {
+fn compare_names(name: &str, entry_name: &[u8]) -> Option<Ordering> {
+    let (units, _) = entry_name.as_chunks::<2>();
+    if !name.is_ascii() || !units.iter().all(|u| u[1] == 0 && u[0].is_ascii()) {
         return None;
     }
-    Some(match name1.len().cmp(&name2.len()) {
-        Ordering::Equal => name1
-            .bytes()
-            .map(|b| b.to_ascii_uppercase())
-            .cmp(name2.bytes().map(|b| b.to_ascii_uppercase())),
-        other => other,
-    })
+    let units = units.iter().map(|u| u[0].to_ascii_uppercase());
+    Some(
+        name.len()
+            .cmp(&units.len())
+            .then_with(|| name.bytes().map(|b| b.to_ascii_uppercase()).cmp(units)),
+    )
 }
 
 #[cfg(test)]

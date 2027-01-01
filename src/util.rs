@@ -9,6 +9,7 @@
 //! 00:00:00. Dates are stored as a count of days since this epoch, times as
 //! tenths of a minute since midnight.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::time::Duration as StdDuration;
 
@@ -31,9 +32,38 @@ impl fmt::Display for MppDate {
     }
 }
 
+impl MppDate {
+    /// Write the date into `text` as [`fmt::Display`] does. `false` if it
+    /// does not fit, because a part of it is out of the usual range.
+    fn write_to(&self, text: &mut [u8; 10]) -> bool {
+        let Ok(year @ 0..=9999) = u32::try_from(self.year) else {
+            return false;
+        };
+        *text = *b"0000-00-00";
+        write_two_digits(&mut text[0..2], year / 100);
+        write_two_digits(&mut text[2..4], year % 100);
+        write_two_digits(&mut text[5..7], self.month.into())
+            && write_two_digits(&mut text[8..10], self.day.into())
+    }
+}
+
+/// Write `value` as two digits, if it has no more than that.
+fn write_two_digits(text: &mut [u8], value: u32) -> bool {
+    if value > 99 {
+        return false;
+    }
+    text[0] = b'0' + (value / 10) as u8;
+    text[1] = b'0' + (value % 10) as u8;
+    true
+}
+
 impl serde::Serialize for MppDate {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
+        let mut text = [0; 10];
+        match (self.write_to(&mut text), std::str::from_utf8(&text)) {
+            (true, Ok(text)) => serializer.serialize_str(text),
+            _ => serializer.collect_str(self),
+        }
     }
 }
 
@@ -204,14 +234,89 @@ impl fmt::Display for MppDateTime {
     }
 }
 
+impl MppDateTime {
+    /// As [`MppDate::write_to`].
+    fn write_to(&self, text: &mut [u8; 19]) -> bool {
+        *text = *b"0000-00-00T00:00:00";
+        let Some(date) = text.first_chunk_mut() else {
+            return false;
+        };
+        self.date.write_to(date)
+            && write_two_digits(&mut text[11..13], self.hour())
+            && write_two_digits(&mut text[14..16], self.minute())
+            && write_two_digits(&mut text[17..19], self.second())
+    }
+}
+
 impl serde::Serialize for MppDateTime {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
+        let mut text = [0; 19];
+        match (self.write_to(&mut text), std::str::from_utf8(&text)) {
+            (true, Ok(text)) => serializer.serialize_str(text),
+            _ => serializer.collect_str(self),
+        }
     }
 }
 
 /// Epoch used by every date/time field in an MPP file: 1983-12-31.
 pub const EPOCH_DATE: MppDate = MppDate::new(1983, 12, 31);
+
+/// The date `days` after [`EPOCH_DATE`]: [`MppDate::plus_days`] for the
+/// dates an MPP file can hold, which run to 2163. It is Howard Hinnant's
+/// `civil_from_days` again, in 32 bits and counting from 1600-03-01, so that
+/// everything is in one 400 year cycle plus 163 years.
+fn days_after_epoch(days: u16) -> MppDate {
+    /// Days from 1600-03-01 to the epoch.
+    const EPOCH: u32 = 140_192;
+    /// Days in 400 years.
+    const CYCLE: u32 = 146_097;
+    let (day_of_cycle, first_year) = match EPOCH + u32::from(days) {
+        day @ 0..CYCLE => (day, 1600),
+        day => (day - CYCLE, 2000),
+    };
+    let year =
+        (day_of_cycle - day_of_cycle / 1460 + day_of_cycle / 36_524 - day_of_cycle / 146_096) / 365;
+    let day_of_year = day_of_cycle - (365 * year + year / 4 - year / 100);
+    // Months are counted from March, so that the leap day is the last one.
+    let month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month + 2) / 5 + 1;
+    let (month, next_year) = if month < 10 {
+        (month + 3, 0)
+    } else {
+        (month - 9, 1)
+    };
+    MppDate::new(
+        first_year + (year + next_year) as i32,
+        month as u8,
+        day as u8,
+    )
+}
+
+/// Says for certain that an ID is not in a set, or that it may be: one bit
+/// for the IDs that leave the same remainder. A quick test before a search
+/// that mostly finds nothing.
+pub(crate) struct IdFilter<const WORDS: usize>([u64; WORDS]);
+
+impl<const WORDS: usize> IdFilter<WORDS> {
+    pub(crate) fn new(ids: impl Iterator<Item = i32>) -> Self {
+        let mut words = [0; WORDS];
+        for id in ids {
+            let (word, bit) = Self::place(id);
+            words[word] |= bit;
+        }
+        IdFilter(words)
+    }
+
+    pub(crate) fn may_contain(&self, id: i32) -> bool {
+        let (word, bit) = Self::place(id);
+        self.0[word] & bit != 0
+    }
+
+    fn place(id: i32) -> (usize, u64) {
+        let id = id as u32;
+        ((id / 64) as usize % WORDS, 1 << (id % 64))
+    }
+}
 
 /// Sort `items` by `key` and keep one item per key: the first one in the
 /// original order. Equivalent to building a map with `entry().or_insert`.
@@ -283,12 +388,8 @@ pub fn get_guid(data: &[u8], offset: usize) -> Option<[u8; 16]> {
 /// Ported from `MPPUtility.getDate`. Stored as a count of days since
 /// [`EPOCH_DATE`]; 65535 means "not available".
 pub fn get_date(data: &[u8], offset: usize) -> Option<MppDate> {
-    let days = get_short(data, offset) as i64 & 0xFFFF;
-    if days == 65535 {
-        None
-    } else {
-        Some(EPOCH_DATE.plus_days(days))
-    }
+    let days = get_short(data, offset) as u16;
+    (days != u16::MAX).then(|| days_after_epoch(days))
 }
 
 /// Ported from `MPPUtility.getTime`. Stored as tenths of a minute since
@@ -314,15 +415,23 @@ pub fn get_duration_millis(data: &[u8], offset: usize) -> i64 {
 /// epoch and a non-zero seconds component are treated as "not available",
 /// matching MPXJ's heuristic for distinguishing real dates from `NA`.
 pub fn get_timestamp(data: &[u8], offset: usize) -> Option<MppDateTime> {
-    let days = get_short(data, offset.checked_add(2)?) as i64 & 0xFFFF;
-    if days <= 1 || days == 65535 {
+    let days = get_short(data, offset.checked_add(2)?) as u16;
+    if days <= 1 || days == u16::MAX {
         return None;
     }
-    let mut time = get_short(data, offset) as i64 & 0xFFFF;
-    if time == 65535 {
+    let mut time = u32::from(get_short(data, offset) as u16);
+    if time == u32::from(u16::MAX) {
         time = 0;
     }
-    let result = MppDateTime::plus_days_and_seconds(EPOCH_DATE, days, time * 6);
+    let seconds = time * 6;
+    let result = if seconds < 86_400 {
+        MppDateTime {
+            date: days_after_epoch(days),
+            seconds_since_midnight: seconds,
+        }
+    } else {
+        MppDateTime::plus_days_and_seconds(EPOCH_DATE, days.into(), seconds.into())
+    };
     if days < 100 && result.second() != 0 {
         None
     } else {
@@ -351,11 +460,18 @@ pub fn get_unicode_string(data: &[u8], offset: usize) -> String {
     if len == 0 {
         return String::new();
     }
-    let units: Vec<u16> = data[offset..offset + len]
+    utf16_le_text(&data[offset..offset + len])
+}
+
+/// UTF-16LE text, with U+FFFD for each unpaired surrogate.
+fn utf16_le_text(data: &[u8]) -> String {
+    let units = data
         .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
-        .collect();
-    String::from_utf16_lossy(&units)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]));
+    // Exact for ASCII, which most text is.
+    let mut text = String::with_capacity(units.len());
+    text.extend(char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)));
+    text
 }
 
 /// Ported from `MPPUtility.getUnicodeString(byte[], int, int)`: as above,
@@ -368,27 +484,23 @@ pub fn get_unicode_string_max(data: &[u8], offset: usize, max_length: usize) -> 
     if len == 0 {
         return String::new();
     }
-    let units: Vec<u16> = data[offset..offset + len]
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
-        .collect();
-    String::from_utf16_lossy(&units)
+    utf16_le_text(&data[offset..offset + len])
 }
 
 /// Ported from `MPPUtility.getString`: single byte characters, nul or
 /// end-of-array terminated.
 pub fn get_string(data: &[u8], offset: usize) -> String {
-    let mut result = String::new();
-    let mut i = offset;
-    while i < data.len() {
-        let c = data[i];
-        if c == 0 {
-            break;
-        }
-        result.push(c as char);
-        i += 1;
+    latin1_text(data.get(offset..).unwrap_or_default()).into_owned()
+}
+
+/// As [`get_string`] from the start of `data`, borrowed if it is ASCII.
+pub(crate) fn latin1_text(data: &[u8]) -> Cow<'_, str> {
+    let end = data.iter().position(|&b| b == 0).unwrap_or(data.len());
+    let data = &data[..end];
+    match std::str::from_utf8(data) {
+        Ok(text) if text.is_ascii() => Cow::Borrowed(text),
+        _ => data.iter().map(|&b| b as char).collect(),
     }
-    result
 }
 
 /// MppDuration time units, matching the subset of MPXJ's `TimeUnit` enum this
@@ -643,6 +755,22 @@ pub fn duration_as_std(raw_tenths_of_minute: i64) -> StdDuration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_mpp_date_matches_plus_days() {
+        for days in 0..=u16::MAX {
+            let expected = EPOCH_DATE.plus_days(days.into());
+            assert_eq!(days_after_epoch(days), expected, "{days}");
+        }
+    }
+
+    #[test]
+    fn an_id_filter_never_denies_an_id_it_was_given() {
+        let ids = [0, 1, 63, 64, 1_000, 65_535, -1, i32::MIN, i32::MAX];
+        let filter = IdFilter::<4>::new(ids.into_iter());
+        assert!(ids.iter().all(|&id| filter.may_contain(id)));
+        assert!(!filter.may_contain(2));
+    }
 
     #[test]
     fn epoch_plus_zero_is_epoch() {

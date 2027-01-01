@@ -99,7 +99,10 @@ pub(crate) fn strip(text: &str) -> String {
         }
     }
 
-    out.trim_matches('\n').to_string()
+    out.truncate(out.trim_end_matches('\n').len());
+    let newlines = out.len() - out.trim_start_matches('\n').len();
+    out.drain(..newlines);
+    out
 }
 
 enum Control<'a> {

@@ -13,15 +13,27 @@ use std::collections::{HashMap, HashSet};
 use super::float::{bounded_ranges, MAX_SEPARATE_RANGES};
 use super::*;
 use crate::error::{corrupt, MppError, MppResult};
+use crate::id_map::{id_map, id_set};
 use crate::model::{
     Assignment, Baseline, BaselineSource, Calendar, CalendarException, DayHours, ExternalDirection,
     ExternalLink, OtherProject, PercentCompleteType, Project, ProjectProperties, Relation,
     Resource, Task, TaskMode, TimeRange,
 };
 use crate::reader::depth::{charge_wbs_text, TextBudget, MAX_OUTLINE_DEPTH};
+use crate::util::sort_dedup_keep_last;
 
 pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
     let mut unread = std::mem::take(&mut data.unread);
+    let mut rows = data.activity_rows.take();
+    let activities: Vec<ActivityKey> = match &mut rows {
+        Some(rows) => std::mem::take(&mut rows.keys),
+        None => activity_keys(&data.activities),
+    };
+    // The whole of an activity. A row is read each time.
+    let mut activity = |key: &ActivityKey| match &mut rows {
+        Some(rows) => Cow::Owned(rows.read(key)),
+        None => Cow::Borrowed(&data.activities[key.index]),
+    };
     // An export can contain several projects: the exported ones plus any
     // they have cross-project relations into. This returns the first
     // exported project (its export flag is set) that has activities. When
@@ -32,7 +44,15 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
     // `Project::other_projects`, and relations with them in
     // `Project::external_links`.
     let exported = || data.projects.iter().filter(|p| p.export_flag);
-    let with_activities: HashSet<Option<i32>> = data.activities.iter().map(|a| a.proj_id).collect();
+    let mut with_activities: HashSet<Option<i32>> = HashSet::new();
+    let mut last = None;
+    for a in &activities {
+        // Activities of one project are mostly next to each other.
+        if last != Some(a.proj_id) {
+            last = Some(a.proj_id);
+            with_activities.insert(a.proj_id);
+        }
+    }
     // An activity or project without a project id goes with any, as below.
     let has_activities = |p: &&P6Project| {
         with_activities.contains(&p.proj_id)
@@ -79,15 +99,15 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
         minutes_per_day,
         minutes_per_week,
         days_per_month,
-        currency_symbol: data.currency_symbol.clone(),
-        currency_code: data.currency_code.clone(),
+        currency_symbol: owned(&data.currency_symbol),
+        currency_code: owned(&data.currency_code),
         currency_digits: data.currency_digits.unwrap_or(2),
         // XER carries no week-start setting; 1 (Sunday) matches the MPP
         // default used when the Props value is absent.
         week_start_day: data.week_start_day.unwrap_or(1),
-        default_calendar_name: default_calendar.and_then(|c| c.name.clone()),
+        default_calendar_name: default_calendar.and_then(|c| owned(&c.name)),
         honor_constraints: true,
-        title: project.short_name.clone(),
+        title: owned(&project.short_name),
         // P6's critical threshold is stored in hours; the model field is
         // whole days (MS Project semantics). Round to the nearest day.
         critical_slack_limit_days: project
@@ -125,9 +145,9 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
         .iter()
         .filter(|w| proj_id.is_none() || w.proj_id == proj_id || w.proj_id.is_none())
         .collect();
-    let wbs_ids: HashSet<i32> = wbs_rows.iter().map(|w| w.wbs_id).collect();
+    let wbs_ids: IdSet = wbs_rows.iter().map(|w| w.wbs_id).collect();
 
-    let mut clash = ClashMap::default();
+    let mut clash = ClashMap::with_capacity(wbs_rows.len() + activities.len());
     for w in &wbs_rows {
         clash.add(w.wbs_id);
     }
@@ -147,10 +167,10 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
     // Activities of the chosen project, grouped by parent WBS. Activity IDs
     // that collide with WBS IDs are remapped here, in file order like MPXJ,
     // and the mapping is kept for predecessor / assignment foreign keys.
-    let mut activity_uid: HashMap<i32, i32> = HashMap::new();
-    let mut activity_children: HashMap<i32, Vec<&P6Activity>> = HashMap::new();
-    let mut orphan_activities: Vec<&P6Activity> = Vec::new();
-    for a in &data.activities {
+    let mut activity_uid: IdMap<i32> = id_map(activities.len());
+    let mut activity_children: IdMap<Vec<&ActivityKey>> = id_map(wbs_rows.len());
+    let mut orphan_activities: Vec<&ActivityKey> = Vec::new();
+    for a in &activities {
         if proj_id.is_some() && a.proj_id != proj_id && a.proj_id.is_some() {
             continue;
         }
@@ -160,7 +180,7 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
             None => orphan_activities.push(a),
         }
     }
-    let activity_order = |a: &&P6Activity, b: &&P6Activity| {
+    let activity_order = |a: &&ActivityKey, b: &&ActivityKey| {
         // MPXJ's ActivitySorter orders sibling activities by Activity ID
         // using an alphanumeric comparator, so "A9" sorts before "A10"
         // (plain string order would put "A10" first).
@@ -191,12 +211,15 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
     // outline order, assigning sequential IDs and outline levels exactly
     // like MPXJ's updateStructure(), as an iterative walk. Each WBS path
     // is built once, from its parent's.
-    let mut tasks: Vec<Task> = Vec::new();
-    // The activity behind each task, `None` for WBS rows.
-    let mut sources: Vec<Option<&P6Activity>> = Vec::new();
+    // Every row becomes one task at most.
+    let most = wbs_rows.len() + activity_uid.len();
+    let mut tasks: Vec<Task> = Vec::with_capacity(most);
+    // What each task adds to the WBS row above it. WBS rows are filled in
+    // from the tasks below them.
+    let mut progress: Vec<Progress> = Vec::with_capacity(most);
 
     struct Frame<'a> {
-        children: std::slice::Iter<'a, &'a P6Wbs>,
+        children: std::slice::Iter<'a, &'a P6Wbs<'a>>,
         uid: Option<i32>,
         level: i32,
         path: String,
@@ -204,7 +227,7 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
     // WBS ids already walked: what is filed under an id is emitted once.
     // `wbs_text` is the total length of the WBS codes handed out so far.
     let mut wbs_text = 0usize;
-    let mut expanded: HashSet<i32> = std::collections::HashSet::new();
+    let mut expanded = id_set(wbs_rows.len());
     let mut stack = vec![Frame {
         children: wbs_children
             .get(&None)
@@ -240,17 +263,13 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
         };
         charge_wbs_text(&mut wbs_text, path_len, "WBS codes")?;
         let path = if frame.path.is_empty() {
-            w.short_name.clone().unwrap_or_default()
+            short_name.to_string()
         } else {
-            format!(
-                "{}{wbs_separator}{}",
-                frame.path,
-                w.short_name.as_deref().unwrap_or("")
-            )
+            format!("{}{wbs_separator}{short_name}", frame.path)
         };
         let uid = w.wbs_id;
         tasks.push(new_wbs_task(w, uid, parent_uid, level, &path));
-        sources.push(None);
+        progress.push(Progress::default());
         if !expanded.insert(w.wbs_id) {
             continue;
         }
@@ -262,9 +281,10 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
         {
             charge_wbs_text(&mut wbs_text, path.len(), "WBS codes")?;
             let auid = activity_uid[&a.task_id];
-            sources.push(Some(a));
+            let a = activity(a);
+            progress.push(Progress::of(&a, &task_calendars));
             tasks.push(new_activity_task(
-                a,
+                &a,
                 auid,
                 Some(uid),
                 level + 1,
@@ -287,8 +307,9 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
     // mirroring MPXJ's `m_project.addTask()` fallback.
     for a in &orphan_activities {
         let auid = activity_uid[&a.task_id];
-        sources.push(Some(a));
-        tasks.push(new_activity_task(a, auid, None, 1, "", &context));
+        let a = activity(a);
+        progress.push(Progress::of(&a, &task_calendars));
+        tasks.push(new_activity_task(&a, auid, None, 1, "", &context));
     }
 
     // Sequential IDs in outline order, 0-based to match the MPP14 reader's
@@ -309,15 +330,30 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
         }
     }
 
-    let task_index: HashMap<i32, usize> = tasks
+    let task_index: IdMap<usize> = tasks
         .iter()
         .enumerate()
         .map(|(i, t)| (t.unique_id, i))
         .collect();
 
+    // Room for each task's predecessors, which most have one or two of.
+    let mut predecessors = vec![0u32; tasks.len()];
+    let task_of = |id: i32| task_index.get(activity_uid.get(&id)?).copied();
+    for r in &data.relations {
+        if let (Some(task), true) = (
+            task_of(r.task_id),
+            activity_uid.contains_key(&r.pred_task_id),
+        ) {
+            predecessors[task] += 1;
+        }
+    }
+    for (task, count) in tasks.iter_mut().zip(predecessors) {
+        task.predecessors.reserve_exact(count as usize);
+    }
+
     // ---- Relations -----------------------------------------------------
     let mut synthetic_relation_id = 1;
-    let mut external_links = ExternalLinks::new(&data, proj_id, &text);
+    let mut external_links = ExternalLinks::new(&data, &activities, proj_id, &text);
     for r in &data.relations {
         let pred = activity_uid.get(&r.pred_task_id).copied();
         let succ = activity_uid.get(&r.task_id).copied();
@@ -345,7 +381,7 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
             unique_id,
             predecessor_task_unique_id: pred,
             successor_task_unique_id: succ,
-            relation_type: relation_type_from_xer(r.pred_type.as_deref()),
+            relation_type: r.relation_type,
             lag: hours(r.lag_hr_cnt.unwrap_or(0.0)),
         };
         if let Some(&idx) = task_index.get(&succ) {
@@ -361,11 +397,11 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
         .map(|(idx, r)| Resource {
             unique_id: r.rsrc_id,
             id: idx as i32 + 1,
-            name: r.name.clone(),
-            initials: r.short_name.clone(),
+            name: owned(&r.name),
+            initials: owned(&r.short_name),
             group: None,
-            email_address: r.email_addr.clone(),
-            resource_type: resource_type_from_xer(r.rsrc_type.as_deref()),
+            email_address: owned(&r.email_addr),
+            resource_type: r.resource_type,
             standard_rate_per_hour: r.cost_per_qty.unwrap_or(0.0),
             overtime_rate_per_hour: 0.0,
             // Stored as a fraction of an hour per hour; the model uses MS
@@ -378,7 +414,7 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
         .collect();
 
     // ---- Assignments ---------------------------------------------------
-    let mut assignments: Vec<Assignment> = Vec::new();
+    let mut assignments: Vec<Assignment> = Vec::with_capacity(data.assignments.len());
     for a in &data.assignments {
         let Some(&task_uid) = activity_uid.get(&a.task_id) else {
             continue;
@@ -405,7 +441,7 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
     // The XER TASK table carries no cost columns and P6 omits most cost
     // totals from PMXML activities, so like MPXJ (`RollupHelper`) costs are
     // rolled up from resource assignments.
-    let mut task_cost: HashMap<i32, (f64, f64, f64)> = HashMap::new();
+    let mut task_cost: IdMap<(f64, f64, f64)> = IdMap::default();
     for (a, src) in assignments.iter().zip(data.assignments.iter()) {
         let entry = task_cost.entry(a.task_unique_id).or_default();
         entry.0 += a.cost.unwrap_or(0.0);
@@ -435,7 +471,7 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
     // compute them on demand). This model is plain data, so summary rows
     // are populated here: dates as min/max over descendants, work/cost as
     // sums, percent complete as P6 defines it for WBS rows.
-    rollup_summaries(&mut tasks, &sources, &task_calendars);
+    rollup_summaries(&mut tasks, &progress, &task_calendars);
 
     // Summary durations: MS Project stores a scheduler-computed duration
     // on every summary row; P6 stores none, so measure working time
@@ -477,10 +513,21 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
         tasks,
         resources,
         assignments,
-        other_projects: other_projects(&data, project, &text)?,
+        other_projects: other_projects(&data, &activities, project, &text)?,
         external_links: external_links.links,
         unread: unread.into_list(),
     })
+}
+
+fn activity_keys<'a>(activities: &'a [P6Activity]) -> Vec<ActivityKey<'a>> {
+    let key = |(index, a): (usize, &'a P6Activity)| ActivityKey {
+        task_id: a.task_id,
+        proj_id: a.proj_id,
+        wbs_id: a.wbs_id,
+        task_code: a.task_code.as_deref().map(Cow::Borrowed),
+        index,
+    };
+    activities.iter().enumerate().map(key).collect()
 }
 
 /// The projects in the file other than `opened`, with their names and how
@@ -488,6 +535,7 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
 /// root WBS name, so the text is counted.
 fn other_projects(
     data: &P6Data,
+    keys: &[ActivityKey],
     opened: &P6Project,
     text: &TextBudget,
 ) -> MppResult<Vec<OtherProject>> {
@@ -495,7 +543,7 @@ fn other_projects(
         return Ok(Vec::new());
     }
     let mut activities: HashMap<Option<i32>, usize> = HashMap::new();
-    for a in &data.activities {
+    for a in keys {
         *activities.entry(a.proj_id).or_default() += 1;
     }
     // XER keeps a project's name on its root WBS, the one whose parent is
@@ -538,25 +586,31 @@ fn copy_text(
 
 /// Collects the relations that have one end in another project.
 struct ExternalLinks<'a> {
-    data: &'a P6Data,
+    /// The activities in the file.
+    keys: &'a [ActivityKey<'a>],
     proj_id: Option<i32>,
-    /// Every activity in the file by ID, built on the first link.
-    activities: Option<HashMap<i32, &'a P6Activity>>,
+    /// Those activities by ID, built on the first link.
+    activities: Option<IdMap<&'a ActivityKey<'a>>>,
     /// Project IDs (short names) by object ID.
-    projects: HashMap<i32, &'a str>,
+    projects: IdMap<&'a str>,
     /// Relation IDs seen: a PMXML file can list a relation under both its
     /// projects.
-    seen: HashSet<i32>,
+    seen: IdSet,
     links: Vec<ExternalLink>,
     /// Many links can name one activity, so their text is counted.
     text: &'a TextBudget,
 }
 
 impl<'a> ExternalLinks<'a> {
-    fn new(data: &'a P6Data, proj_id: Option<i32>, text: &'a TextBudget) -> Self {
+    fn new(
+        data: &'a P6Data<'a>,
+        keys: &'a [ActivityKey<'a>],
+        proj_id: Option<i32>,
+        text: &'a TextBudget,
+    ) -> Self {
         ExternalLinks {
             text,
-            data,
+            keys,
             proj_id,
             activities: None,
             projects: data
@@ -564,7 +618,7 @@ impl<'a> ExternalLinks<'a> {
                 .iter()
                 .filter_map(|p| Some((p.proj_id?, p.short_name.as_deref()?)))
                 .collect(),
-            seen: HashSet::new(),
+            seen: IdSet::default(),
             links: Vec::new(),
         }
     }
@@ -595,10 +649,10 @@ impl<'a> ExternalLinks<'a> {
                 relation.names.as_ref().map(|n| &n.successor),
             ),
         };
-        let data = self.data;
+        let keys = self.keys;
         let activity = self
             .activities
-            .get_or_insert_with(|| data.activities.iter().map(|a| (a.task_id, a)).collect())
+            .get_or_insert_with(|| keys.iter().map(|a| (a.task_id, a)).collect())
             .get(&other_id)
             .copied();
         // The other activity should be in this project and is not there.
@@ -618,7 +672,7 @@ impl<'a> ExternalLinks<'a> {
             direction,
             other_project: copy_text(self.text, "links to other projects", project)?,
             other_activity: copy_text(self.text, "links to other projects", other_activity)?,
-            link_type: relation_type_from_xer(relation.pred_type.as_deref()),
+            link_type: relation.relation_type,
             lag: hours(relation.lag_hr_cnt.unwrap_or(0.0)),
         });
         Ok(())
@@ -634,7 +688,7 @@ type Periods = (i32, i32, i32);
 /// calendar it is assigned to (P6 EPPM help, "Time Periods"), which MPXJ
 /// reads from the same calendar columns.
 struct TaskCalendars<'a> {
-    by_id: HashMap<i32, TaskCalendar<'a>>,
+    by_id: IdMap<TaskCalendar<'a>>,
     default: Option<i32>,
 }
 
@@ -646,7 +700,7 @@ struct TaskCalendar<'a> {
 
 /// The file's calendars, with any day of very many working periods merged as
 /// for float, so that no calendar makes every measurement slow.
-fn quick_calendars(calendars: &[P6Calendar]) -> Cow<'_, [P6Calendar]> {
+fn quick_calendars<'c, 'a>(calendars: &'c [P6Calendar<'a>]) -> Cow<'c, [P6Calendar<'a>]> {
     let slow = |ranges: &[(u32, u32)]| ranges.len() > MAX_SEPARATE_RANGES;
     let any_slow = calendars.iter().any(|c| {
         c.days.iter().any(|d| slow(&d.ranges)) || c.exceptions.iter().any(|e| slow(&e.ranges))
@@ -674,7 +728,7 @@ impl<'a> TaskCalendars<'a> {
         project: Periods,
         same_periods: bool,
     ) -> Self {
-        let mut by_id = HashMap::new();
+        let mut by_id = id_map(calendars.len());
         for calendar in calendars {
             by_id.entry(calendar.clndr_id).or_insert_with(|| {
                 let own = calendar_period_minutes([None; 3], Some(calendar));
@@ -711,11 +765,12 @@ impl<'a> TaskCalendars<'a> {
     /// with working time.
     fn hours_taken(&self, activity: &P6Activity, data_date: Option<MppDateTime>) -> Option<f64> {
         let start = activity.act_start_date?;
-        if is_milestone(activity.task_type.as_deref()) {
+        if is_milestone(activity.activity_type) {
             return Some(0.0);
         }
-        let completed = activity.status_code.as_deref() == Some("TK_Complete");
-        let end = activity.act_end_date.or(data_date.filter(|_| !completed))?;
+        let end = activity
+            .act_end_date
+            .or(data_date.filter(|_| !activity.completed))?;
         let calendar = &self.get(activity)?.hours;
         if !calendar.week_has_work() {
             return None;
@@ -756,8 +811,8 @@ impl<'a> BaselineValues<'a> {
     /// actual finish date once the activity is completed" (P6 EPPM help,
     /// "Dates Columns of the Activity Table"). The two differ only where the
     /// baseline was taken after work had started.
-    fn new(baseline: &'a P6Baseline, calendars: &TaskCalendars) -> Self {
-        let mut costs: HashMap<i32, f64> = HashMap::new();
+    fn new(baseline: &'a P6Baseline<'a>, calendars: &TaskCalendars) -> Self {
+        let mut costs: IdMap<f64> = IdMap::default();
         for a in &baseline.assignments {
             let cost = sum_options(&[a.act_reg_cost, a.act_ot_cost, a.remain_cost]);
             *costs.entry(a.task_id).or_default() += cost.unwrap_or(0.0);
@@ -810,6 +865,11 @@ struct ActivityContext<'a> {
     baseline: Option<&'a BaselineValues<'a>>,
 }
 
+/// A copy of `text` for the model.
+fn owned(text: &Option<Cow<str>>) -> Option<String> {
+    text.as_deref().map(str::to_string)
+}
+
 fn new_wbs_task(
     w: &P6Wbs,
     unique_id: i32,
@@ -818,7 +878,7 @@ fn new_wbs_task(
     path: &str,
 ) -> Task {
     Task {
-        name: w.name.clone(),
+        name: owned(&w.name),
         outline_level: level,
         parent_task_unique_id: parent_uid,
         wbs: Some(path.to_string()),
@@ -830,12 +890,12 @@ fn new_wbs_task(
 /// Duration % complete, 0-100. PMXML carries it directly; for XER it is
 /// derived from planned and remaining duration, ported from
 /// `TableProjectReader.calculateDurationPercentComplete`.
-fn duration_percent_complete(a: &P6Activity, completed: bool) -> f64 {
+fn duration_percent_complete(a: &P6Activity) -> f64 {
     a.duration_pct_complete.unwrap_or_else(|| {
         let target = a.target_drtn_hr_cnt.unwrap_or(0.0);
         let remain = a.remain_drtn_hr_cnt.unwrap_or(0.0);
         if target == 0.0 {
-            if remain == 0.0 && completed {
+            if remain == 0.0 && a.completed {
                 100.0
             } else {
                 0.0
@@ -873,16 +933,13 @@ fn units_percent_complete(a: &P6Activity) -> f64 {
 /// the activity's percent complete type says. Ported from
 /// `Task.calculateActivityPercentComplete`, where no type means duration.
 /// A PMXML file has the result too, and then that is used.
-fn shown_percent_complete(
-    a: &P6Activity,
-    kind: Option<PercentCompleteType>,
-    completed: bool,
-) -> f64 {
-    a.pct_complete.unwrap_or_else(|| match kind {
-        Some(PercentCompleteType::Physical) => a.phys_complete_pct.unwrap_or(0.0),
-        Some(PercentCompleteType::Units) => units_percent_complete(a),
-        Some(PercentCompleteType::Duration) | None => duration_percent_complete(a, completed),
-    })
+fn shown_percent_complete(a: &P6Activity) -> f64 {
+    a.pct_complete
+        .unwrap_or_else(|| match a.percent_complete_type {
+            Some(PercentCompleteType::Physical) => a.phys_complete_pct.unwrap_or(0.0),
+            Some(PercentCompleteType::Units) => units_percent_complete(a),
+            Some(PercentCompleteType::Duration) | None => duration_percent_complete(a),
+        })
 }
 
 /// Snap float-division noise (11.000000000000004 -> 11.0) without losing
@@ -910,9 +967,9 @@ fn current_dates(a: &P6Activity) -> (Option<MppDateTime>, Option<MppDateTime>) {
 
     // For milestones P6 populates the meaningful end only; mirror it to
     // the other, ported from XmlProjectReader's milestone date fix-up.
-    match a.task_type.as_deref() {
-        Some("TT_Mile") => (start, start),
-        Some("TT_FinMile") => (finish, finish),
+    match a.activity_type {
+        Some(ActivityType::StartMilestone) => (start, start),
+        Some(ActivityType::FinishMilestone) => (finish, finish),
         _ => (start, finish),
     }
 }
@@ -961,12 +1018,9 @@ fn new_activity_task(
     parent_path: &str,
     context: &ActivityContext,
 ) -> Task {
-    let completed = a.status_code.as_deref() == Some("TK_Complete");
-    let percent_complete_type = percent_complete_type_from_xer(a.complete_pct_type.as_deref());
-    let percent_complete =
-        snap_percent(shown_percent_complete(a, percent_complete_type, completed));
+    let percent_complete = snap_percent(shown_percent_complete(a));
     let (start, finish) = current_dates(a);
-    let milestone = is_milestone(a.task_type.as_deref());
+    let milestone = is_milestone(a.activity_type);
     let durations = durations(a, context.calendars, context.data_date);
     let periods = context.calendars.get(a).and_then(|c| c.periods);
 
@@ -992,7 +1046,7 @@ fn new_activity_task(
     // Task.calculateCritical approximates); completed activities are never
     // critical. For longest-path projects MPXJ forces false; this port
     // uses P6's own driving-path flag instead (see build_project).
-    let critical = if completed {
+    let critical = if a.completed {
         false
     } else if context.longest_path {
         a.driving_path
@@ -1000,7 +1054,7 @@ fn new_activity_task(
         // Ported from MPXJ's Task.calculateCritical: an activity that has
         // finished, or is 100% complete by duration, is not critical.
         a.act_end_date.is_none()
-            && snap_percent(duration_percent_complete(a, completed)) as i32 != 100
+            && snap_percent(duration_percent_complete(a)) as i32 != 100
             && total_slack.is_some_and(|f| f <= context.critical_limit_hours)
     } else {
         a.total_float_hr_cnt
@@ -1009,7 +1063,7 @@ fn new_activity_task(
     };
 
     Task {
-        name: a.name.clone(),
+        name: owned(&a.name),
         outline_level: level,
         parent_task_unique_id: parent_uid,
         // Activities inherit their parent WBS path, matching
@@ -1026,10 +1080,10 @@ fn new_activity_task(
         work: work.map(hours),
         actual_work: actual_work.map(hours),
         percent_complete,
-        percent_complete_type,
+        percent_complete_type: a.percent_complete_type,
         physical_percent_complete: a.phys_complete_pct.map(snap_percent),
-        activity_id: a.task_code.clone(),
-        activity_type: activity_type_from_xer(a.task_type.as_deref()),
+        activity_id: owned(&a.task_code),
+        activity_type: a.activity_type,
         early_start: a.early_start_date.or(a.restart_date),
         early_finish: a.early_end_date.or(a.reend_date),
         late_start: a.late_start_date,
@@ -1040,12 +1094,9 @@ fn new_activity_task(
         total_slack: total_slack.map(hours),
         critical,
         milestone,
-        constraint_type: constraint_type_from_xer(a.cstr_type.as_deref()),
+        constraint_type: a.cstr_type,
         constraint_date: a.cstr_date,
-        secondary_constraint_type: a
-            .cstr_type2
-            .as_deref()
-            .map(|t| constraint_type_from_xer(Some(t))),
+        secondary_constraint_type: a.cstr_type2,
         secondary_constraint_date: a.cstr_date2,
         minutes_per_day: periods.map(|p| p[0]),
         minutes_per_week: periods.map(|p| p[1]),
@@ -1180,7 +1231,7 @@ enum SharedCalendar {
 
 impl Progress {
     fn of(a: &P6Activity, calendars: &TaskCalendars) -> Progress {
-        let finished = a.act_end_date.is_some() || a.status_code.as_deref() == Some("TK_Complete");
+        let finished = a.act_end_date.is_some() || a.completed;
         // Without remaining dates an unfinished activity has its early, or
         // its planned ones.
         let remaining = |dates: [Option<MppDateTime>; 3]| {
@@ -1193,9 +1244,7 @@ impl Progress {
             remaining_start: remaining([a.restart_date, a.early_start_date, a.target_start_date]),
             remaining_finish: remaining([a.reend_date, a.early_end_date, a.target_end_date]),
             any: true,
-            started: finished
-                || a.act_start_date.is_some()
-                || a.status_code.as_deref() == Some("TK_Active"),
+            started: finished || a.act_start_date.is_some() || a.in_progress,
             unfinished: !finished,
             calendar: match a.clndr_id.filter(|id| calendars.by_id.contains_key(id)) {
                 Some(id) => SharedCalendar::One(id),
@@ -1276,11 +1325,7 @@ impl Progress {
 /// over-marks bands that merely contain critical work. Bottom-up: children
 /// always appear after their parent in outline order, so a reverse pass
 /// accumulates correctly.
-fn rollup_summaries(
-    tasks: &mut [Task],
-    sources: &[Option<&P6Activity>],
-    calendars: &TaskCalendars,
-) {
+fn rollup_summaries(tasks: &mut [Task], progress: &[Progress], calendars: &TaskCalendars) {
     #[derive(Default, Clone)]
     struct Acc {
         start: Option<crate::util::MppDateTime>,
@@ -1297,12 +1342,12 @@ fn rollup_summaries(
         baseline_finish: Option<crate::util::MppDateTime>,
     }
 
-    let mut accs: HashMap<i32, Acc> = HashMap::new();
+    let mut accs: IdMap<Acc> = IdMap::default();
 
     for idx in (0..tasks.len()).rev() {
         let (uid, parent) = (tasks[idx].unique_id, tasks[idx].parent_task_unique_id);
 
-        let mut progress = Progress::default();
+        let mut progress = progress[idx];
         if tasks[idx].summary {
             if let Some(acc) = accs.remove(&uid) {
                 let t = &mut tasks[idx];
@@ -1326,8 +1371,6 @@ fn rollup_summaries(
                 progress = acc.progress;
                 t.percent_complete = progress.percent_complete(calendars);
             }
-        } else if let Some(activity) = sources[idx] {
-            progress = Progress::of(activity, calendars);
         }
 
         let Some(parent) = parent else { continue };
@@ -1372,19 +1415,30 @@ fn weekday_index(date: crate::util::MppDate) -> usize {
     ((days_from_civil(date) + 4).rem_euclid(7)) as usize
 }
 
-/// A day's working ranges and their whole-day hours.
-type DayRanges<'a> = (&'a [(u32, u32)], f64);
-
 /// A P6 calendar prepared for working-hour sums: each weekday's ranges
 /// and hours, and the exceptions by date.
 pub(super) struct CalendarHours<'a> {
     week: [Vec<(u32, u32)>; 7],
     week_hours: [f64; 7],
-    /// Exception ranges and their whole-day hours, by date.
-    exceptions: HashMap<crate::util::MppDate, DayRanges<'a>>,
-    /// Exception dates in order, with the working seconds each adds over
-    /// its weekday, and running totals of those differences.
-    exception_order: Vec<(crate::util::MppDate, i64)>,
+    /// In order of date, one for each.
+    exceptions: Vec<ExceptionHours<'a>>,
+    /// Every working period starts and ends on a quarter of an hour.
+    quarter_hours: bool,
+}
+
+struct ExceptionHours<'a> {
+    date: crate::util::MppDate,
+    ranges: &'a [(u32, u32)],
+    /// Whole-day hours.
+    hours: f64,
+    /// Working seconds that this exception and those before it add over
+    /// their weekdays.
+    added: i64,
+}
+
+/// Whether a time of day is on a quarter of an hour.
+fn on_quarter_hour(seconds: u32) -> bool {
+    seconds.is_multiple_of(900)
 }
 
 /// Hours of a whole day's ranges, summed range by range.
@@ -1432,29 +1486,33 @@ impl<'a> CalendarHours<'a> {
             }
         });
         let week_hours = std::array::from_fn(|i| range_hours(&week[i]));
-        let exceptions: HashMap<_, _> = cal
+        let mut exceptions: Vec<_> = cal
             .exceptions
             .iter()
-            .map(|e| (e.date, (e.ranges.as_slice(), range_hours(&e.ranges))))
-            .collect();
-        let mut exception_order: Vec<_> = exceptions
-            .iter()
-            .map(|(&date, &(ranges, _))| {
-                let delta = range_seconds(ranges) - range_seconds(&week[weekday_index(date)]);
-                (date, delta)
+            .map(|e| ExceptionHours {
+                date: e.date,
+                ranges: &e.ranges,
+                hours: range_hours(&e.ranges),
+                added: range_seconds(&e.ranges) - range_seconds(&week[weekday_index(e.date)]),
             })
             .collect();
-        exception_order.sort_by_key(|&(date, _)| date);
+        sort_dedup_keep_last(&mut exceptions, |e| e.date);
         let mut running = 0i64;
-        for entry in &mut exception_order {
-            running = running.saturating_add(entry.1);
-            entry.1 = running;
+        for exception in &mut exceptions {
+            running = running.saturating_add(exception.added);
+            exception.added = running;
         }
+        let quarter_hours = week
+            .iter()
+            .map(Vec::as_slice)
+            .chain(exceptions.iter().map(|e| e.ranges))
+            .flatten()
+            .all(|&(start, end)| on_quarter_hour(start) && on_quarter_hour(end));
         CalendarHours {
             week,
             week_hours,
             exceptions,
-            exception_order,
+            quarter_hours,
         }
     }
 
@@ -1465,33 +1523,22 @@ impl<'a> CalendarHours<'a> {
 
     /// Ranges in force on `day`, and their whole-day hours.
     pub(super) fn day(&self, day: crate::util::MppDate) -> (&[(u32, u32)], f64) {
-        match self.exceptions.get(&day) {
-            Some(&(ranges, full)) => (ranges, full),
-            None => {
+        match self.exceptions.binary_search_by_key(&day, |e| e.date) {
+            Ok(i) => (self.exceptions[i].ranges, self.exceptions[i].hours),
+            Err(_) => {
                 let w = weekday_index(day);
                 (&self.week[w], self.week_hours[w])
             }
         }
     }
 
-    /// Sum of the exception differences for dates strictly between `from`
-    /// and `to`.
+    /// Working seconds that the exceptions strictly between `from` and `to`
+    /// add over their weekdays.
     fn exception_delta(&self, from: crate::util::MppDate, to: crate::util::MppDate) -> i64 {
-        let before = |date| {
-            let n = self.exception_order.partition_point(|&(d, _)| d < date);
-            if n == 0 {
-                0
-            } else {
-                self.exception_order[n - 1].1
-            }
-        };
-        let after_from = self.exception_order.partition_point(|&(d, _)| d <= from);
-        let start = if after_from == 0 {
-            0
-        } else {
-            self.exception_order[after_from - 1].1
-        };
-        before(to) - start
+        // What the first `count` exceptions add.
+        let added = |count: usize| count.checked_sub(1).map_or(0, |i| self.exceptions[i].added);
+        added(self.exceptions.partition_point(|e| e.date < to))
+            - added(self.exceptions.partition_point(|e| e.date <= from))
     }
 }
 
@@ -1508,7 +1555,11 @@ fn working_hours_between(
     if to < from || (to == from && to_dt.seconds_since_midnight < from_dt.seconds_since_midnight) {
         return 0.0;
     }
-    if days_from_civil(to) - days_from_civil(from) <= DAY_BY_DAY_MAX_DAYS {
+    // Quarters of an hour add up without any rounding, in any order.
+    let exact = cal.quarter_hours
+        && on_quarter_hour(from_dt.seconds_since_midnight)
+        && on_quarter_hour(to_dt.seconds_since_midnight);
+    if !exact && days_from_civil(to) - days_from_civil(from) <= DAY_BY_DAY_MAX_DAYS {
         working_hours_day_by_day(cal, from_dt, to_dt)
     } else {
         working_hours_whole_weeks(cal, from_dt, to_dt)
@@ -1554,7 +1605,7 @@ fn working_hours_day_by_day(
 
 /// [`working_hours_between`] for long spans: the full days in between are
 /// counted as whole weeks. Equal to the day-by-day sum up to floating-point
-/// rounding.
+/// rounding, and exactly if all the times are on a quarter of an hour.
 fn working_hours_whole_weeks(
     cal: &CalendarHours,
     from_dt: crate::util::MppDateTime,
@@ -1608,55 +1659,42 @@ pub(super) fn working_seconds(
 /// numbers, other runs as text. Ported in spirit from MPXJ's
 /// AlphanumComparator, which ActivitySorter uses for Activity IDs.
 fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
-    let mut ai = a.chars().peekable();
-    let mut bi = b.chars().peekable();
-    loop {
-        match (ai.peek().copied(), bi.peek().copied()) {
-            (None, None) => return std::cmp::Ordering::Equal,
-            (None, Some(_)) => return std::cmp::Ordering::Less,
-            (Some(_), None) => return std::cmp::Ordering::Greater,
-            (Some(x), Some(y)) => {
-                if x.is_ascii_digit() && y.is_ascii_digit() {
-                    let mut na = String::new();
-                    while let Some(&c) = ai.peek() {
-                        if c.is_ascii_digit() {
-                            na.push(c);
-                            ai.next();
-                        } else {
-                            break;
-                        }
-                    }
-                    let mut nb = String::new();
-                    while let Some(&c) = bi.peek() {
-                        if c.is_ascii_digit() {
-                            nb.push(c);
-                            bi.next();
-                        } else {
-                            break;
-                        }
-                    }
-                    // Compare as numbers: longer (trimmed) digit run wins,
-                    // then lexicographic on equal length.
-                    let ta = na.trim_start_matches('0');
-                    let tb = nb.trim_start_matches('0');
-                    let ord = ta
-                        .len()
-                        .cmp(&tb.len())
-                        .then_with(|| ta.cmp(tb))
-                        .then_with(|| na.len().cmp(&nb.len()));
-                    if ord != std::cmp::Ordering::Equal {
-                        return ord;
-                    }
-                } else {
-                    if x != y {
-                        return x.cmp(&y);
-                    }
-                    ai.next();
-                    bi.next();
-                }
+    // UTF-8 bytes sort in the same order as the characters they encode, and
+    // none of a longer character's bytes look like an ASCII digit.
+    let (mut a, mut b) = (a.as_bytes(), b.as_bytes());
+    while let (Some(x), Some(y)) = (a.first(), b.first()) {
+        if x.is_ascii_digit() && y.is_ascii_digit() {
+            let (na, nb) = (digit_run(a), digit_run(b));
+            // Compare as numbers: longer (trimmed) digit run wins,
+            // then lexicographic on equal length.
+            let (ta, tb) = (without_leading_zeros(na), without_leading_zeros(nb));
+            let ord = ta
+                .len()
+                .cmp(&tb.len())
+                .then_with(|| ta.cmp(tb))
+                .then_with(|| na.len().cmp(&nb.len()));
+            if ord != std::cmp::Ordering::Equal {
+                return ord;
             }
+            (a, b) = (&a[na.len()..], &b[nb.len()..]);
+        } else if x != y {
+            return x.cmp(y);
+        } else {
+            (a, b) = (&a[1..], &b[1..]);
         }
     }
+    a.len().min(1).cmp(&b.len().min(1))
+}
+
+/// The digits that `text` starts with.
+fn digit_run(text: &[u8]) -> &[u8] {
+    let end = text.iter().position(|c| !c.is_ascii_digit());
+    &text[..end.unwrap_or(text.len())]
+}
+
+fn without_leading_zeros(digits: &[u8]) -> &[u8] {
+    let start = digits.iter().position(|&c| c != b'0');
+    &digits[start.unwrap_or(digits.len())..]
 }
 
 fn min_option<T: Ord + Copy>(a: Option<T>, b: Option<T>) -> Option<T> {
@@ -1714,7 +1752,7 @@ fn build_calendar(c: &P6Calendar) -> Calendar {
 
     Calendar {
         unique_id: c.clndr_id,
-        name: c.name.clone(),
+        name: owned(&c.name),
         base_calendar_unique_id: c.base_clndr_id,
         days,
         exceptions: c
@@ -1845,6 +1883,36 @@ mod tests {
                 .abs()
                 < 1e-9
         );
+    }
+
+    #[test]
+    fn quarter_hours_add_up_to_the_same_number_either_way() {
+        let mut cal = P6Calendar::default();
+        for (i, day) in cal.days.iter_mut().enumerate().skip(1) {
+            day.present = true;
+            day.ranges = vec![(7 * 3600 + 900 * i as u32, 12 * 3600), (46_800, 62_100)];
+        }
+        let base = crate::util::MppDate::new(2024, 1, 1);
+        for offset in [3, 10, 10, 300] {
+            cal.exceptions.push(P6CalendarException {
+                date: base.plus_days(offset),
+                ranges: vec![(0, 900 * offset as u32 % 86_400)],
+            });
+        }
+        let prepared = CalendarHours::new(&cal);
+        assert!(prepared.quarter_hours);
+        for i in 0..1_000i64 {
+            let at = |days: i64, quarter: i64| crate::util::MppDateTime {
+                date: base.plus_days(days),
+                seconds_since_midnight: quarter as u32 * 900,
+            };
+            let (from, to) = (at(i % 13 - 2, i % 97), at(i % 13 + i, i * 7 % 97));
+            if from <= to {
+                let fast = working_hours_whole_weeks(&prepared, from, to);
+                let slow = working_hours_day_by_day(&prepared, from, to);
+                assert_eq!(fast.to_bits(), slow.to_bits(), "{from:?} to {to:?}");
+            }
+        }
     }
 
     #[test]

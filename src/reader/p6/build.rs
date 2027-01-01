@@ -1339,7 +1339,7 @@ struct ExceptionHours<'a> {
 
 /// Whether a time of day is on a quarter of an hour.
 fn on_quarter_hour(seconds: u32) -> bool {
-    seconds % 900 == 0
+    seconds.is_multiple_of(900)
 }
 
 /// Hours of a whole day's ranges, summed range by range.

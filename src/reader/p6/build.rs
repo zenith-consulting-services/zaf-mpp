@@ -700,11 +700,17 @@ impl<'a> TaskCalendars<'a> {
     /// actual finish, or to the data date while it is in progress, less any
     /// time it was suspended. Ported from `TableProjectReader`'s actual
     /// duration, and P6's help ("Durations Columns of the Activity Table")
-    /// defines it the same way. `None` if it has not started, has neither
-    /// date, or has no calendar with working time.
+    /// defines it the same way. A milestone takes no time. `None` if the
+    /// activity has not started, has neither date, is marked complete without
+    /// an actual finish (when it ended is then unknown), or has no calendar
+    /// with working time.
     fn hours_taken(&self, activity: &P6Activity, data_date: Option<MppDateTime>) -> Option<f64> {
         let start = activity.act_start_date?;
-        let end = activity.act_end_date.or(data_date)?;
+        if is_milestone(activity.task_type.as_deref()) {
+            return Some(0.0);
+        }
+        let completed = activity.status_code.as_deref() == Some("TK_Complete");
+        let end = activity.act_end_date.or(data_date.filter(|_| !completed))?;
         let calendar = &self.get(activity)?.hours;
         if !calendar.week_has_work() {
             return None;
@@ -1220,10 +1226,11 @@ fn rollup_summaries(tasks: &mut [Task]) {
         }
         up.baseline_start = min_option(up.baseline_start, t.baseline.start);
         up.baseline_finish = max_option(up.baseline_finish, t.baseline.finish);
-        // Weight by the current at-completion duration (percent x duration
-        // is then the actual duration, so the rollup reproduces MS
-        // Project's sum(actual)/sum(duration) exactly); planned duration
-        // only as a fallback.
+        // Weight by the current at-completion duration, and by the planned
+        // one only without it. This is an average of the percentages shown,
+        // not total actual over total duration: P6 measures duration percent
+        // complete against the planned duration, and physical and units
+        // percent complete not by duration at all.
         let weight = if t.summary {
             subtree_weight
         } else {

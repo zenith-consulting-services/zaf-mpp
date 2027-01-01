@@ -219,6 +219,36 @@ fn xer_activity_in_progress_has_taken_the_time_to_the_data_date() {
     assert_eq!(durations("act_end_date=", ""), (16.0, 40.0));
 }
 
+/// When an activity marked complete without an actual finish ended is not
+/// known, so it is not measured to the data date.
+#[test]
+fn complete_xer_activity_without_an_actual_finish_is_not_still_running() {
+    let xer = String::from("ERMHDR\t19.12\r\n")
+        + &table(
+            "PROJECT",
+            &["proj_id=1|proj_short_name=P|clndr_id=500|last_recalc_date=2023-04-18 08:00"],
+        )
+        + &table(
+            "CALENDAR",
+            &[&(calendar_row(500, 2..=6, "08:00", "16:00") + "|day_hr_cnt=8")],
+        )
+        .replace('#', "|")
+        + &table(
+            "TASK",
+            &[
+                "task_id=1|proj_id=1|task_name=Task|task_type=TT_Task|status_code=TK_Complete|target_drtn_hr_cnt=40|remain_drtn_hr_cnt=0|act_start_date=2023-04-03 08:00",
+                "task_id=2|proj_id=1|task_name=Milestone|task_type=TT_Mile|status_code=TK_Complete|target_drtn_hr_cnt=0|remain_drtn_hr_cnt=0|act_start_date=2023-04-03 08:00",
+                "task_id=3|proj_id=1|task_name=Running|task_type=TT_Task|status_code=TK_Active|target_drtn_hr_cnt=40|remain_drtn_hr_cnt=0|act_start_date=2023-04-03 08:00",
+            ],
+        );
+    let project = zaf_mpp::read_xer_bytes(xer.as_bytes()).expect("sample reads");
+    for (name, expected) in [("Task", 40.0), ("Milestone", 0.0), ("Running", 88.0)] {
+        let t = task(&project, name);
+        assert_eq!(hours(t.actual_duration), Some(expected), "{name}");
+        assert_eq!(hours(t.duration), Some(expected), "{name}");
+    }
+}
+
 #[test]
 fn activity_id_type_and_second_constraint() {
     let project = read_sample("");

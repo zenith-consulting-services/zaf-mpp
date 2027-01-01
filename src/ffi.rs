@@ -102,8 +102,9 @@
 //!   limited to 16 times the size of the file plus 1 MiB, so memory stays
 //!   in proportion to it: the text and aliases of MPP custom fields, the
 //!   names of MPP calendar exceptions, and the names in `other_projects`
-//!   and `external_links`. The repeating calendar exceptions of an MPP
-//!   file may fall on 1,000,000 days in total, past which it is refused
+//!   and `external_links`. MPP calendars can share their exceptions, and
+//!   each copy of one counts as 256 bytes towards it. The repeating
+//!   calendar exceptions of an MPP file may fall on 1,000,000 days in total, past which it is refused
 //!   with a `corrupt` error. PMXML with more than 128 XML namespace declarations in scope
 //!   at one element, or more than 1024 attributes on one, is refused with
 //!   a `corrupt` error. P6 dates outside the years 1000 to 9999 are read
@@ -196,6 +197,17 @@ fn error_json(kind: &'static str, message: impl Into<String>) -> String {
     })
 }
 
+fn project_json(project: Project) -> serde_json::Result<Vec<u8>> {
+    // A little over what each of these usually takes, so that a large text
+    // is not copied again and again as it grows.
+    let exceptions: usize = project.calendars.iter().map(|c| c.exceptions.len()).sum();
+    let size =
+        project.tasks.len() * 2400 + project.assignments.len() * 280 + exceptions * 130 + 8192;
+    let mut json = Vec::with_capacity(size);
+    crate::json::write(&Envelope::Ok(Box::new(project)), &mut json)?;
+    Ok(json)
+}
+
 /// Extract a human-readable message from a caught panic payload.
 fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     if let Some(s) = payload.downcast_ref::<&str>() {
@@ -207,11 +219,12 @@ fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     }
 }
 
-fn string_to_raw(s: String) -> *mut c_char {
-    // `s` is always either serde_json output (never contains a raw NUL
-    // byte: JSON escapes control characters) or a literal fallback string
-    // we wrote ourselves, so this cannot fail in practice; the null
-    // fallback exists only so a future change can't turn it into UB.
+fn string_to_raw(s: impl Into<Vec<u8>>) -> *mut c_char {
+    // `s` is always either JSON, `serde_json`'s or `crate::json`'s (never
+    // contains a raw NUL byte: JSON escapes control characters), or a
+    // literal fallback string we wrote ourselves, so this cannot fail in
+    // practice; the null fallback exists only so a future change can't turn
+    // it into UB.
     match CString::new(s) {
         Ok(c) => c.into_raw(),
         Err(_) => ptr::null_mut(),
@@ -259,9 +272,9 @@ unsafe fn parse_to_envelope(
     // Serialisation runs inside the same `catch_unwind` as parsing, so a
     // panic in either becomes an error envelope.
     let result = panic::catch_unwind(AssertUnwindSafe(|| match parse(slice) {
-        Ok(project) => serde_json::to_string(&Envelope::Ok(Box::new(project)))
-            .unwrap_or_else(|e| error_json("corrupt", e.to_string())),
-        Err(e) => error_json(e.kind(), e.to_string()),
+        Ok(project) => project_json(project)
+            .unwrap_or_else(|e| error_json("corrupt", e.to_string()).into_bytes()),
+        Err(e) => error_json(e.kind(), e.to_string()).into_bytes(),
     }));
 
     let json = match result {
@@ -275,7 +288,7 @@ unsafe fn parse_to_envelope(
             if let Err(inner) = panic::catch_unwind(AssertUnwindSafe(move || drop(payload))) {
                 mem::forget(inner);
             }
-            error_json("panic", message)
+            error_json("panic", message).into_bytes()
         }
     };
 

@@ -42,6 +42,7 @@ use std::collections::HashMap;
 
 use super::build::{working_seconds, CalendarHours};
 use super::*;
+use crate::id_map::id_map;
 
 /// The project's "compute total float as" option.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -125,15 +126,15 @@ struct ActivityFloat {
 
 /// The file's calendars with MPXJ's fallbacks applied, by ID.
 struct Calendars {
-    by_id: HashMap<i32, P6Calendar>,
+    by_id: IdMap<P6Calendar<'static>>,
     /// The calendar flagged as the default.
     flagged: Option<i32>,
-    twenty_four_hour: P6Calendar,
+    twenty_four_hour: P6Calendar<'static>,
 }
 
 impl Calendars {
     fn new(data: &P6Data) -> Self {
-        let mut by_id = HashMap::new();
+        let mut by_id = id_map(data.calendars.len());
         for calendar in &data.calendars {
             by_id
                 .entry(calendar.clndr_id)
@@ -160,7 +161,7 @@ impl Calendars {
 /// Copy a calendar's working time. One whose week has none at all works
 /// Monday to Friday 08:00-16:00, ported from
 /// `ProjectCalendarHelper.ensureWorkingTime`.
-fn with_working_time(calendar: &P6Calendar) -> P6Calendar {
+fn with_working_time(calendar: &P6Calendar) -> P6Calendar<'static> {
     let works = calendar.days.iter().any(|d| !d.ranges.is_empty());
     P6Calendar {
         clndr_id: calendar.clndr_id,
@@ -203,25 +204,25 @@ pub(super) fn bounded_ranges(ranges: &[(u32, u32)]) -> Vec<(u32, u32)> {
 }
 
 struct Calculator<'a> {
-    data: &'a P6Data,
-    calendars: HashMap<i32, CalendarHours<'a>>,
+    data: &'a P6Data<'a>,
+    calendars: IdMap<CalendarHours<'a>>,
     flagged: Option<i32>,
     twenty_four_hour: CalendarHours<'a>,
-    projects: HashMap<Option<i32>, &'a P6Project>,
-    /// Each activity's successors (relation, successor index), in file
+    projects: HashMap<Option<i32>, &'a P6Project<'a>>,
+    /// By activity index, its successors (relation, successor index) in file
     /// order, for relations inside one project.
-    successors: HashMap<usize, Vec<(&'a P6Relation, usize)>>,
+    successors: Vec<Vec<(&'a P6Relation<'a>, usize)>>,
 }
 
 impl<'a> Calculator<'a> {
-    fn new(data: &'a P6Data, calendars: &'a Calendars) -> Self {
-        let index: HashMap<i32, usize> = data
+    fn new(data: &'a P6Data<'a>, calendars: &'a Calendars) -> Self {
+        let index: IdMap<usize> = data
             .activities
             .iter()
             .enumerate()
             .map(|(i, a)| (a.task_id, i))
             .collect();
-        let mut successors: HashMap<usize, Vec<_>> = HashMap::new();
+        let mut successors = vec![Vec::new(); data.activities.len()];
         for relation in &data.relations {
             let (Some(&pred), Some(&succ)) = (
                 index.get(&relation.pred_task_id),
@@ -230,7 +231,7 @@ impl<'a> Calculator<'a> {
                 continue;
             };
             if data.activities[pred].proj_id == data.activities[succ].proj_id {
-                successors.entry(pred).or_default().push((relation, succ));
+                successors[pred].push((relation, succ));
             }
         }
         Calculator {
@@ -297,17 +298,17 @@ impl<'a> Calculator<'a> {
         calendar: Option<&CalendarHours<'a>>,
     ) -> Option<f64> {
         let activity = &self.data.activities[index];
-        let constraint = activity.cstr_type.as_deref();
+        let constraint = activity.cstr_type;
         if activity.expect_end_date.is_some()
             || is_level_of_effort(activity)
-            || constraint == Some("CS_MANDFIN")
+            || constraint == ConstraintType::MustFinishOn
         {
             return Some(0.0);
         }
 
         // One value per successor, however many relations lead to it.
         let mut by_successor: HashMap<usize, f64> = HashMap::new();
-        for &(relation, succ) in self.successors.get(&index).into_iter().flatten() {
+        for &(relation, succ) in &self.successors[index] {
             let successor = &self.data.activities[succ];
             if is_level_of_effort(successor) {
                 continue;
@@ -320,7 +321,7 @@ impl<'a> Calculator<'a> {
         }
         let gap = match by_successor.into_values().min_by(f64::total_cmp) {
             Some(gap) => gap,
-            None if constraint == Some("CS_MANDSTART") => 0.0,
+            None if constraint == ConstraintType::MustStartOn => 0.0,
             None => working_hours(calendar?, activity.early_end_date?, project?.scd_end_date?),
         };
         // To the nearest minute, as MPXJ rounds it.
@@ -337,7 +338,7 @@ impl<'a> Calculator<'a> {
         project: Option<&P6Project>,
     ) -> Option<f64> {
         let mut lag = relation.lag_hr_cnt.unwrap_or(0.0);
-        let relation_type = relation_type_from_xer(relation.pred_type.as_deref());
+        let relation_type = relation.relation_type;
         let (from, to) = match relation_type {
             RelationType::FinishStart => (predecessor.early_end_date, successor.early_start_date),
             RelationType::StartStart => (predecessor.early_start_date, successor.early_start_date),
@@ -399,7 +400,7 @@ fn total_float(
 }
 
 fn is_level_of_effort(activity: &P6Activity) -> bool {
-    activity.task_type.as_deref() == Some("TT_LOE")
+    activity.activity_type == Some(ActivityType::LevelOfEffort)
 }
 
 /// Ported from `PrimaveraSlackCalculator.mergeFreeSlack`.

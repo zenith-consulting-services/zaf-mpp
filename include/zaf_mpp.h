@@ -63,11 +63,12 @@
  * that is stored once and repeated in the output (MPP custom fields and
  * calendar exception names, and the names in other_projects and
  * external_links) totals at most 16 times the file's size plus 1 MiB
- * (output_too_large past it). The repeating calendar exceptions of an MPP
- * file fall on at most 1,000,000 days in total (corrupt past it). PMXML with more
- * than 128 XML namespace declarations in scope at one element, or more than
- * 1024 attributes on one, returns corrupt. P6 dates outside the years 1000 to
- * 9999 are read as missing.
+ * (output_too_large past it). MPP calendars can share their exceptions, and
+ * each copy of one counts as 256 bytes towards that total. The repeating
+ * calendar exceptions of an MPP file fall on at most 1,000,000 days in total
+ * (corrupt past it). PMXML with more than 128 XML namespace declarations in
+ * scope at one element, or more than 1024 attributes on one, returns
+ * corrupt. P6 dates outside the years 1000 to 9999 are read as missing.
  *
  * Not caught, and fatal to a native host process: out of memory, which is
  * not a panic. A very large or hostile input can still need a lot of

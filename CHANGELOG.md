@@ -70,6 +70,14 @@
   duration, work and cost when the file includes it. An activity that is not
   in the baseline then has none.
 
+### Performance
+
+- XER files are read much faster and with much less memory: fields are
+  borrowed from the file's text until a value is kept, and dates, numbers and
+  working time are worked out without intermediate text.
+- MPP files are read faster, with fewer searches and copies.
+- The C interface writes its JSON straight into one buffer.
+
 ### Limits
 
 - MPP: the repeating exceptions of a file may give at most 1,000,000 days:
@@ -77,6 +85,8 @@
 - The limit on MPP custom field text, 16 times the size of the file plus 1
   MiB, now also counts the names of MPP calendar exceptions, and limits the
   names in `other_projects` and `external_links`: `output_too_large`.
+- MPP: calendars that share one exception record each get a copy. Each copy
+  counts as 256 bytes towards the same limit: `output_too_large`.
 
 ## 0.5.1
 

@@ -143,7 +143,8 @@ counts towards that total. Other text that is stored once and repeated in
 the output (MPP custom fields and calendar exception names, and the names
 in `other_projects` and `external_links`) totals at most 16 times the
 file's size plus 1 MiB, past which the error kind is `output_too_large`
-too. Repeating calendar exceptions in an MPP
+too. MPP calendars can share their exceptions, and each copy of one counts
+as 256 bytes towards that total. Repeating calendar exceptions in an MPP
 file give at most 1,000,000 days, past which it is `corrupt`. PMXML with more than 128 XML namespace
 declarations in scope at one element, or more than 1024 attributes on
 one, is refused with an error of kind `corrupt`. P6 dates outside the

@@ -63,6 +63,14 @@
   duration, work and cost when the file includes it. An activity that is not
   in the baseline then has none.
 
+### Performance
+
+- XER files are read in about a sixth of the time and with about half the
+  memory: fields are borrowed from the file's text until a value is kept, and
+  dates, numbers and working time are worked out without intermediate text.
+- MPP files take about a quarter less time.
+- The C interface writes its JSON straight into one buffer.
+
 ### Limits
 
 - MPP: the repeating exceptions of a file may give at most 1,000,000 days:

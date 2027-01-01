@@ -1464,6 +1464,7 @@ fn read_tasks(
             work,
             actual_work,
             percent_complete,
+            planned_duration: None,
             remaining_duration,
             percent_complete_type: None,
             physical_percent_complete,

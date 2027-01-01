@@ -9,13 +9,21 @@
 
 ### Changed for C and WebAssembly callers
 
-- `zaf_mpp_abi_version()` is now 2. The functions and the JSON envelope are
-  as before, but two P6 fields changed meaning, described under "Changed
+- `zaf_mpp_abi_version()` is now 2. The existing functions and the JSON
+  envelope are as before, but two P6 fields changed meaning, described under "Changed
   output": a task's `percent_complete`, and `baseline` in PMXML. A host
   built for version 1 should refuse this library until it has been checked.
 
 ### Added
 
+- C and WebAssembly: `zaf_mpp_stream_open`, `zaf_mpp_stream_next` and
+  `zaf_mpp_stream_close` give a project in batches of about 1 MiB of JSON, so
+  that a large one never exists as a single text. The flag
+  `ZAF_MPP_OMIT_EMPTY` leaves out fields that are `null` or `[]`. The
+  existing functions return what they did.
+- C and WebAssembly: a promise that one version of the library gives the same
+  bytes for the same file, on every platform. It was so before, and is now
+  documented and tested.
 - All formats: `Task::remaining_duration` and `physical_percent_complete`;
   `ProjectProperties::baseline_source`, which tells a saved baseline from
   planned dates; and `Project::unread`, counts of what the file has and this

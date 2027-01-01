@@ -12,7 +12,8 @@ use std::ptr;
 
 use zaf_mpp::ffi::{
     zaf_mpp_abi_version, zaf_mpp_alloc, zaf_mpp_dealloc, zaf_mpp_free_string, zaf_mpp_parse,
-    zaf_mpp_parse_project, zaf_mpp_version, ZAF_MPP_ABI_VERSION,
+    zaf_mpp_parse_project, zaf_mpp_stream_close, zaf_mpp_stream_next, zaf_mpp_stream_open,
+    zaf_mpp_version, ZafMppStream, ZAF_MPP_ABI_VERSION, ZAF_MPP_OMIT_EMPTY,
 };
 
 fn corpus_file(name: &str) -> Option<Vec<u8>> {
@@ -313,17 +314,24 @@ fn c_header_matches_the_exports() {
             "zaf_mpp_free_string",
             "zaf_mpp_parse",
             "zaf_mpp_parse_project",
+            "zaf_mpp_stream_close",
+            "zaf_mpp_stream_next",
+            "zaf_mpp_stream_open",
             "zaf_mpp_version",
         ]
     );
     assert!(header.contains(&format!(
         "#define ZAF_MPP_ABI_VERSION {ZAF_MPP_ABI_VERSION}u"
     )));
+    assert!(header.contains(&format!("#define ZAF_MPP_OMIT_EMPTY {ZAF_MPP_OMIT_EMPTY}u")));
     // The Rust signatures match the header's (a change fails to compile).
     let _: extern "C" fn() -> u32 = zaf_mpp_abi_version;
     let _: extern "C" fn() -> *const c_char = zaf_mpp_version;
     let _: unsafe extern "C" fn(*const u8, usize) -> *mut c_char = zaf_mpp_parse_project;
     let _: unsafe extern "C" fn(*const u8, usize) -> *mut c_char = zaf_mpp_parse;
+    let _: unsafe extern "C" fn(*const u8, usize, u32) -> *mut ZafMppStream = zaf_mpp_stream_open;
+    let _: unsafe extern "C" fn(*mut ZafMppStream) -> *mut c_char = zaf_mpp_stream_next;
+    let _: unsafe extern "C" fn(*mut ZafMppStream) = zaf_mpp_stream_close;
     let _: unsafe extern "C" fn(*mut c_char) = zaf_mpp_free_string;
     let _: extern "C" fn(usize) -> *mut u8 = zaf_mpp_alloc;
     let _: unsafe extern "C" fn(*mut u8, usize) = zaf_mpp_dealloc;

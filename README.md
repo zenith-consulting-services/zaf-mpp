@@ -113,7 +113,10 @@ pointer, are in [`include/zaf_mpp.h`](include/zaf_mpp.h); the rustdoc on
 | `zaf_mpp_version()` | Crate version string, static, never freed. |
 | `zaf_mpp_parse_project(bytes, len)` | Parse MPP14, XER or PMXML bytes, format detected from content. |
 | `zaf_mpp_parse(bytes, len)` | MPP14 only, kept for existing callers. |
-| `zaf_mpp_free_string(s)` | Free a result from either parse function. |
+| `zaf_mpp_stream_open(bytes, len, flags)` | Parse as `zaf_mpp_parse_project` does, to read the result in batches. |
+| `zaf_mpp_stream_next(stream)` | The next batch as JSON, null after the last one. |
+| `zaf_mpp_stream_close(stream)` | Free a stream, at any point. |
+| `zaf_mpp_free_string(s)` | Free a JSON text from any of these functions. |
 | `zaf_mpp_alloc(len)` / `zaf_mpp_dealloc(ptr, len)` | A buffer inside the library, for hosts that must copy input into its memory (WebAssembly). |
 
 Each parse returns a NUL-terminated JSON string, `{"ok": <project>}` (the
@@ -127,6 +130,73 @@ ignore fields you do not know and treat a kind you do not know as a
 failed parse. Any number in the project may be `null` (a NaN or infinite
 value, which XER and PMXML text can carry), so decode numbers as "number
 or null".
+
+### One call or batches
+
+`zaf_mpp_parse_project` returns the whole project as one JSON text. Start
+with that: it is the simplest, and fine for most schedules. The JSON of a
+very large schedule is larger than the parsed project, though, and both are
+in memory at once. If you expect tens of thousands of tasks, or memory is
+short, as in a browser, read the project in batches of about 1 MiB:
+
+```c
+zaf_mpp_stream *stream = zaf_mpp_stream_open(bytes, len, 0);
+char *text;
+while ((text = zaf_mpp_stream_next(stream)) != NULL) {
+    /* {"ok": {"tasks": [...], ...}} or {"error": {...}} */
+    zaf_mpp_free_string(text);
+}
+zaf_mpp_stream_close(stream);
+```
+
+(Rust callers need neither: `read_project_bytes` gives the project itself.)
+
+- **Order.** The first batch has `format` (1), `counts` (the length of every
+  list, for a progress bar) and `properties`. Then come `calendars`,
+  `resources`, `other_projects`, `external_links`, `unread`, `tasks` and
+  `assignments`, in this order. A list can be divided over batches, and a
+  batch can hold parts of several lists: append each to what you have. All
+  batches together are what the single call returns.
+- **Size.** A batch ends after the item that takes it past 1 MiB, or after
+  5,000 items. An item is never divided.
+- **Ownership.** The file's bytes are only needed during `open`. Free every
+  text with `zaf_mpp_free_string`, and close every stream once, before the end
+  if you like. Texts outlive their stream; the stream must not be used once it
+  is closed.
+- **Errors.** `open` always returns a stream. An error is the next text, an
+  `{"error": ...}` as above, and then the stream ends. If batches came before
+  it, discard them.
+- **Threads.** Different streams can be used at the same time. One stream can
+  be used by one thread at a time, not always the same one.
+
+**Flags.** With 0 every field is there, as in the single call. With
+`ZAF_MPP_OMIT_EMPTY` (1) a field of an object is left out if its value is
+`null` or `[]`, which makes the JSON much shorter. Any other flag is an error.
+The rule is exact: a missing field means `null` or `[]`, and nothing else is
+left out. `false`, `0`, `""` and `{}` stay, and so does every item of a list,
+so positions do not change: the ten `baselines` of a task are still ten.
+
+```json
+{"id": 1, "name": null, "active": false, "predecessors": [], "baselines": [{"cost": null}, {"cost": 5.0}]}
+{"id": 1, "active": false, "baselines": [{}, {"cost": 5.0}]}
+```
+
+What a program sees for a field that is missing:
+
+| | A value | A list |
+|---|---|---|
+| C# | System.Text.Json leaves the property at its default. Make it nullable and not `required`. | Give the property an empty list as its initial value. |
+| JavaScript | `undefined`, not `null`: compare with `== null`. | `task.predecessors ?? []` |
+| Python | `task["name"]` raises `KeyError`: use `task.get("name")`. | `task.get("predecessors", [])` |
+
+**The same bytes every time.** For the same file, call and flags, one version
+of this library gives the same bytes and the same batch boundaries, in every
+run and process and on every platform, WebAssembly included. So its output can
+be compared or cached by hash. Put the version (`zaf_mpp_version()`) in the
+key: another version may give other bytes. A panic or running out of memory is
+not covered.
+
+### Native and WebAssembly
 
 **Native.** `cargo build --release` produces the `cdylib`. Load it (for
 example with `dlopen` or `libloading`), check `zaf_mpp_abi_version()`,
@@ -174,7 +244,7 @@ memory. Too-deep nesting is not a trap: it returns the
 `nesting_too_deep` error like the native library. Treat any exception
 from a call as a failed parse, and instantiate the module again before
 the next call.
-`node scripts/wasm-smoke.mjs` is a working example.
+`node scripts/wasm-smoke.mjs` is a working example of both ways to read.
 
 ## Install
 

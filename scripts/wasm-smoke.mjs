@@ -6,7 +6,10 @@
 // a zaf_mpp_alloc buffer, parse it with zaf_mpp_parse_project, read the
 // NUL-terminated JSON result, and free both through the module.
 //
-// Usage: node scripts/wasm-smoke.mjs [path/to/zaf_mpp.wasm]
+// Usage: node scripts/wasm-smoke.mjs [path/to/zaf_mpp.wasm] [digests-dir]
+// With a folder that the native library wrote, it also checks that every
+// corpus file gives the same bytes here, in one text and in batches:
+//   ZAF_MPP_STREAM_DIGESTS=DIR cargo test --test stream write_digests
 // Needs: scripts/build-wasm.sh and scripts/fetch-test-data.sh run first.
 
 import { readFile } from "node:fs/promises";
@@ -30,6 +33,9 @@ const EXPECTED_EXPORTS = [
   "zaf_mpp_free_string",
   "zaf_mpp_parse",
   "zaf_mpp_parse_project",
+  "zaf_mpp_stream_close",
+  "zaf_mpp_stream_next",
+  "zaf_mpp_stream_open",
   "zaf_mpp_version",
 ];
 
@@ -54,16 +60,59 @@ function readCString(ptr) {
   return new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(ptr, end));
 }
 
-function parseProject(input) {
+/// Gives `input` to `call` in the module's memory.
+function withInput(input, call) {
   const ptr = zaf.zaf_mpp_alloc(input.length) >>> 0; // i32 at the boundary
   assert.notEqual(ptr, 0, "zaf_mpp_alloc returned null");
   new Uint8Array(zaf.memory.buffer, ptr, input.length).set(input);
-  const result = zaf.zaf_mpp_parse_project(ptr, input.length) >>> 0;
+  const result = call(ptr, input.length) >>> 0;
   zaf.zaf_mpp_dealloc(ptr, input.length);
-  assert.notEqual(result, 0, "zaf_mpp_parse_project returned null");
-  const json = readCString(result);
-  zaf.zaf_mpp_free_string(result);
-  return JSON.parse(json);
+  assert.notEqual(result, 0, "null returned");
+  return result;
+}
+
+function takeText(ptr) {
+  const json = readCString(ptr);
+  zaf.zaf_mpp_free_string(ptr);
+  return json;
+}
+
+const parseText = (input) => takeText(withInput(input, zaf.zaf_mpp_parse_project));
+const parseProject = (input) => JSON.parse(parseText(input));
+
+function streamTexts(input, flags) {
+  const stream = withInput(input, (ptr, len) => zaf.zaf_mpp_stream_open(ptr, len, flags));
+  const texts = [];
+  for (let ptr; (ptr = zaf.zaf_mpp_stream_next(stream) >>> 0) !== 0; ) texts.push(takeText(ptr));
+  assert.equal(zaf.zaf_mpp_stream_next(stream), 0, "null after the end");
+  zaf.zaf_mpp_stream_close(stream);
+  return texts;
+}
+
+/// The project that the batches are together.
+function joinTexts(texts) {
+  const project = {};
+  for (const text of texts) {
+    for (const [name, value] of Object.entries(JSON.parse(text).ok)) {
+      if (name in project) project[name] = project[name].concat(value);
+      else project[name] = value;
+    }
+  }
+  assert.equal(project.format, 1);
+  for (const [name, count] of Object.entries(project.counts)) {
+    assert.equal(project[name]?.length ?? 0, count, `count of ${name}`);
+  }
+  delete project.format;
+  delete project.counts;
+  return project;
+}
+
+/// What ZAF_MPP_OMIT_EMPTY makes of a value.
+function omitEmpty(value) {
+  if (Array.isArray(value)) return value.map(omitEmpty);
+  if (value === null || typeof value !== "object") return value;
+  const kept = Object.entries(value).filter(([, v]) => v !== null && !(Array.isArray(v) && !v.length));
+  return Object.fromEntries(kept.map(([name, v]) => [name, omitEmpty(v)]));
 }
 
 const abiVersion = zaf.zaf_mpp_abi_version();
@@ -74,6 +123,21 @@ assert.equal(zaf.zaf_mpp_alloc(0xffffffff), 0, "impossible alloc is null");
 
 const garbage = parseProject(new Uint8Array(64));
 assert.equal(garbage.error?.kind, "unsupported_version", "error envelope on garbage bytes");
+
+// A stream gives errors as its only text, and allows null and early close.
+for (const [input, flags, kind] of [
+  [new Uint8Array(64), 0, "unsupported_version"],
+  [new Uint8Array(64), 2, "invalid_argument"],
+]) {
+  const texts = streamTexts(input, flags);
+  assert.equal(texts.length, 1);
+  assert.equal(JSON.parse(texts[0]).error?.kind, kind);
+}
+assert.equal(zaf.zaf_mpp_stream_next(0), 0);
+zaf.zaf_mpp_stream_close(0);
+zaf.zaf_mpp_stream_close(
+  withInput(new Uint8Array(64), (ptr, len) => zaf.zaf_mpp_stream_open(ptr, len, 0)),
+);
 
 // Input nested past the limit is refused with a typed error, not a trap,
 // and the same instance keeps working (the fixtures below reuse it).
@@ -129,7 +193,46 @@ for (const [name, check] of fixtures) {
     const envelope = parseProject(bytes);
     assert.ok(envelope.ok, `${name}: ${JSON.stringify(envelope.error)}`);
     assert.ok(check(envelope.ok), `${name}: expected content`);
+    assert.deepEqual(joinTexts(streamTexts(bytes, 0)), envelope.ok, `${name}: batches`);
+    assert.deepEqual(
+      joinTexts(streamTexts(bytes, 1)),
+      omitEmpty(envelope.ok),
+      `${name}: batches without empty fields`,
+    );
   }
+}
+
+/// As `digests` in tests/stream.rs: the number of texts, their length and the
+/// FNV-1a 64 hash of all of them, each with its NUL.
+function digest(texts) {
+  let [high, low, length] = [0xcbf29ce4, 0x84222325, 0];
+  for (const text of texts) {
+    const bytes = encoder.encode(`${text}\0`);
+    length += bytes.length;
+    for (const byte of bytes) {
+      low = (low ^ byte) >>> 0;
+      const product = low * 0x1b3; // the prime is 2 ** 40 + 0x1b3
+      high = (high * 0x1b3 + Math.floor(product / 2 ** 32) + low * 256) % 2 ** 32;
+      low = product % 2 ** 32;
+    }
+  }
+  const hex = (n) => n.toString(16).padStart(8, "0");
+  return `${texts.length}\t${length}\t${hex(high)}${hex(low)}`;
+}
+
+const digestDir = process.argv[3];
+if (digestDir) {
+  const lines = (await readFile(path.join(digestDir, "digests.tsv"), "utf8")).trimEnd().split("\n");
+  for (const line of lines) {
+    const [name, call, ...native] = line.split("\t");
+    const file =
+      name === "generated" ? path.join(digestDir, "generated.xer") : path.join(fixtureDir, name);
+    const bytes = await readFile(file);
+    const texts =
+      call === "full" ? [parseText(bytes)] : streamTexts(bytes, Number(call.split(" ")[1]));
+    assert.equal(digest(texts), native.join("\t"), `${name}, ${call}: other bytes than native`);
+  }
+  console.log(`same bytes as the native library: ${lines.length} outputs`);
 }
 
 console.log(

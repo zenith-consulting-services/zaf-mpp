@@ -54,7 +54,7 @@ fn cp1252_char(b: u8) -> char {
 }
 
 /// Characters that numbers in the file are written with.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 struct Separators {
     decimal: char,
     group: char,
@@ -175,7 +175,7 @@ fn unescape_quotes(value: Cow<str>) -> Cow<str> {
 /// A table found in the scan. Its rows are kept as lines and split into
 /// fields only while they are read, so the file's text is never copied as a
 /// whole.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Table<'a> {
     /// The `%F` record in lower case, tag included.
     header: Vec<Cow<'a, str>>,
@@ -199,10 +199,16 @@ impl<'a> Table<'a> {
         items.reserve_exact(self.rows.len().min(length / SHORTEST));
     }
 
-    fn for_each_row(&self, separators: Separators, mut read: impl FnMut(&Row<'_, 'a>)) {
-        let mut fields = Vec::with_capacity(self.header.len());
+    /// Call `read` with the first `width` fields of each row.
+    fn for_each_row(
+        &self,
+        width: usize,
+        separators: Separators,
+        mut read: impl FnMut(&Row<'_, 'a>),
+    ) {
+        let mut fields = Vec::with_capacity(width);
         for line in &self.rows {
-            split_fields(line, &mut fields);
+            split_fields(line, width, &mut fields);
             read(&Row {
                 fields: &fields,
                 separators,
@@ -215,6 +221,7 @@ impl<'a> Table<'a> {
 /// so that they are looked up once for the table and not for each row.
 macro_rules! columns {
     ($name:ident { $($column:ident),* $(,)? }) => {
+        #[derive(Debug)]
         struct $name {
             $($column: usize,)*
         }
@@ -224,6 +231,12 @@ macro_rules! columns {
                 $name {
                     $($column: table.column(stringify!($column)),)*
                 }
+            }
+
+            /// How many fields of a row it takes to have all of these.
+            fn width(&self) -> usize {
+                let found = [$(self.$column),*].into_iter().filter(|&i| i != usize::MAX);
+                found.max().map_or(0, |last| last + 1)
             }
         }
     };
@@ -277,10 +290,14 @@ columns!(WbsColumns {
     seq_num,
 });
 
-columns!(ActivityColumns {
+columns!(ActivityKeyColumns {
     task_id,
     proj_id,
     wbs_id,
+    task_code,
+});
+
+columns!(ActivityColumns {
     task_name,
     task_code,
     task_type,
@@ -389,7 +406,7 @@ fn parse(text: &str) -> MppResult<P6Data<'_>> {
             }
             continue;
         }
-        split_fields(line, &mut record);
+        split_fields(line, usize::MAX, &mut record);
 
         match &*record[0] {
             "ERMHDR" => {
@@ -465,7 +482,7 @@ fn parse(text: &str) -> MppResult<P6Data<'_>> {
     };
     let currtype = take_table("currtype");
     let c = CurrencyColumns::of(&currtype);
-    currtype.for_each_row(standard, |row| {
+    currtype.for_each_row(c.width(), standard, |row| {
         let short_name = row.string(c.curr_short_name);
         let is_default = match (&short_name, &header_currency) {
             (Some(s), Some(h)) => s.eq_ignore_ascii_case(h),
@@ -501,7 +518,7 @@ fn parse(text: &str) -> MppResult<P6Data<'_>> {
     let mut progress_modes: HashMap<Option<i32>, ProgressMode> = HashMap::new();
     let table = take_table("schedoptions");
     let c = ScheduleOptionColumns::of(&table);
-    table.for_each_row(separators, |row| {
+    table.for_each_row(c.width(), separators, |row| {
         // Without the first column the row does not say.
         if row.str(c.sched_retained_logic).is_none() {
             return;
@@ -518,7 +535,7 @@ fn parse(text: &str) -> MppResult<P6Data<'_>> {
 
     let table = take_table("project");
     let c = ProjectColumns::of(&table);
-    table.for_each_row(separators, |row| {
+    table.for_each_row(c.width(), separators, |row| {
         let proj_id = row.i32(c.proj_id);
         data.projects.push(P6Project {
             proj_id,
@@ -552,7 +569,7 @@ fn parse(text: &str) -> MppResult<P6Data<'_>> {
     let mut too_deep = false;
     let table = take_table("calendar");
     let c = CalendarColumns::of(&table);
-    table.for_each_row(separators, |row| {
+    table.for_each_row(c.width(), separators, |row| {
         let Some(clndr_id) = row.i32(c.clndr_id) else {
             return;
         };
@@ -583,7 +600,7 @@ fn parse(text: &str) -> MppResult<P6Data<'_>> {
     let table = take_table("projwbs");
     let c = WbsColumns::of(&table);
     table.reserve(&mut data.wbs);
-    table.for_each_row(separators, |row| {
+    table.for_each_row(c.width(), separators, |row| {
         let Some(wbs_id) = row.i32(c.wbs_id) else {
             return;
         };
@@ -597,17 +614,166 @@ fn parse(text: &str) -> MppResult<P6Data<'_>> {
         });
     });
 
-    let table = take_table("task");
-    let c = ActivityColumns::of(&table);
-    table.reserve(&mut data.activities);
-    table.for_each_row(separators, |row| {
-        let Some(task_id) = row.i32(c.task_id) else {
+    data.activity_rows = Some(ActivityRows::new(take_table("task"), separators));
+
+    let table = take_table("taskpred");
+    let c = RelationColumns::of(&table);
+    table.reserve(&mut data.relations);
+    table.for_each_row(c.width(), separators, |row| {
+        let (Some(task_id), Some(pred_task_id)) = (row.i32(c.task_id), row.i32(c.pred_task_id))
+        else {
             return;
         };
-        data.activities.push(P6Activity {
+        data.relations.push(P6Relation {
+            task_pred_id: row.i32(c.task_pred_id),
             task_id,
+            pred_task_id,
+            relation_type: relation_type_from_xer(row.str(c.pred_type)),
+            lag_hr_cnt: row.f64(c.lag_hr_cnt),
             proj_id: row.i32(c.proj_id),
-            wbs_id: row.i32(c.wbs_id),
+            pred_proj_id: row.i32(c.pred_proj_id),
+            names: None,
+        });
+    });
+
+    let table = take_table("rsrc");
+    let c = ResourceColumns::of(&table);
+    table.reserve(&mut data.resources);
+    table.for_each_row(c.width(), separators, |row| {
+        let Some(rsrc_id) = row.i32(c.rsrc_id) else {
+            return;
+        };
+        data.resources.push(P6Resource {
+            rsrc_id,
+            name: row.string(c.rsrc_name),
+            short_name: row.string(c.rsrc_short_name),
+            email_addr: row.string(c.email_addr),
+            resource_type: resource_type_from_xer(row.str(c.rsrc_type)),
+            clndr_id: row.i32(c.clndr_id),
+            cost_per_qty: None,
+            max_qty_per_hr: None,
+        });
+    });
+
+    // Rate tables: P6 defines entries by start date; the entry with the
+    // latest start date carries the resource's current rate and max units
+    // (MPXJ keeps the whole table; this model keeps one value). Rows that
+    // share the latest start date, such as one row per shift period for a
+    // resource on a shift, go to the row later in the file. Both choices
+    // are deliberate and differ from MPXJ, which reports the entry in force
+    // at the moment the file is read: here a future-dated entry is reported
+    // as soon as it exists, so the same file always gives the same output,
+    // and same-start shift period rows are not resolved by MPXJ's shift
+    // period grouping (MPXJ commit acdc4ce66: a hash map, so the pick
+    // depends on how the period IDs hash), because P6 keeps a
+    // separate rate per shift period and no single value is right for them.
+    // `pmxml.rs` applies the same rule.
+    let mut latest_rate = LatestRates::default();
+    let table = take_table("rsrcrate");
+    let c = RateColumns::of(&table);
+    table.for_each_row(c.width(), separators, |row| {
+        let Some(rsrc_id) = row.i32(c.rsrc_id) else {
+            return;
+        };
+        let start = row.datetime(c.start_date);
+        let entry = latest_rate.entry(rsrc_id).or_insert((None, None, None));
+        if entry.0.is_none() || start >= entry.0 {
+            *entry = (start, row.f64(c.cost_per_qty), row.f64(c.max_qty_per_hr));
+        }
+    });
+    for resource in &mut data.resources {
+        if let Some((_, rate, max_units)) = latest_rate.get(&resource.rsrc_id) {
+            resource.cost_per_qty = *rate;
+            resource.max_qty_per_hr = *max_units;
+        }
+    }
+
+    let table = take_table("taskrsrc");
+    let c = AssignmentColumns::of(&table);
+    table.reserve(&mut data.assignments);
+    table.for_each_row(c.width(), separators, |row| {
+        let (Some(taskrsrc_id), Some(task_id)) = (row.i32(c.taskrsrc_id), row.i32(c.task_id))
+        else {
+            return;
+        };
+        data.assignments.push(P6Assignment {
+            taskrsrc_id,
+            task_id,
+            rsrc_id: row.i32(c.rsrc_id),
+            act_start_date: row.datetime(c.act_start_date),
+            act_end_date: row.datetime(c.act_end_date),
+            restart_date: row.datetime(c.restart_date),
+            reend_date: row.datetime(c.reend_date),
+            target_start_date: row.datetime(c.target_start_date),
+            target_end_date: row.datetime(c.target_end_date),
+            remain_qty: row.f64(c.remain_qty),
+            act_reg_qty: row.f64(c.act_reg_qty),
+            act_ot_qty: row.f64(c.act_ot_qty),
+            target_cost: row.f64(c.target_cost),
+            remain_cost: row.f64(c.remain_cost),
+            act_reg_cost: row.f64(c.act_reg_cost),
+            act_ot_cost: row.f64(c.act_ot_cost),
+            target_qty_per_hr: row.f64(c.target_qty_per_hr),
+        });
+    });
+
+    Ok(data)
+}
+
+/// The TASK table, with what places each activity already read.
+#[derive(Debug)]
+pub(crate) struct ActivityRows<'a> {
+    /// The rows that have an activity ID.
+    pub keys: Vec<ActivityKey<'a>>,
+    table: Table<'a>,
+    columns: ActivityColumns,
+    width: usize,
+    separators: Separators,
+    /// The fields of the row being read.
+    fields: Vec<Cow<'a, str>>,
+}
+
+impl<'a> ActivityRows<'a> {
+    fn new(table: Table<'a>, separators: Separators) -> Self {
+        let c = ActivityKeyColumns::of(&table);
+        let mut keys = Vec::new();
+        table.reserve(&mut keys);
+        let mut index = 0;
+        table.for_each_row(c.width(), separators, |row| {
+            if let Some(task_id) = row.i32(c.task_id) {
+                keys.push(ActivityKey {
+                    task_id,
+                    proj_id: row.i32(c.proj_id),
+                    wbs_id: row.i32(c.wbs_id),
+                    task_code: row.string(c.task_code),
+                    index,
+                });
+            }
+            index += 1;
+        });
+        let columns = ActivityColumns::of(&table);
+        ActivityRows {
+            keys,
+            table,
+            width: columns.width(),
+            columns,
+            separators,
+            fields: Vec::new(),
+        }
+    }
+
+    /// Read the whole of one activity.
+    pub(crate) fn read(&mut self, key: &ActivityKey) -> P6Activity<'a> {
+        split_fields(self.table.rows[key.index], self.width, &mut self.fields);
+        let row = Row {
+            fields: &self.fields,
+            separators: self.separators,
+        };
+        let c = &self.columns;
+        P6Activity {
+            task_id: key.task_id,
+            proj_id: key.proj_id,
+            wbs_id: key.wbs_id,
             name: row.string(c.task_name),
             task_code: row.string(c.task_code),
             activity_type: activity_type_from_xer(row.str(c.task_type)),
@@ -653,111 +819,8 @@ fn parse(text: &str) -> MppResult<P6Data<'_>> {
             remain_equip_qty: row.f64(c.remain_equip_qty),
             target_work_qty: row.f64(c.target_work_qty),
             target_equip_qty: row.f64(c.target_equip_qty),
-        });
-    });
-
-    let table = take_table("taskpred");
-    let c = RelationColumns::of(&table);
-    table.reserve(&mut data.relations);
-    table.for_each_row(separators, |row| {
-        let (Some(task_id), Some(pred_task_id)) = (row.i32(c.task_id), row.i32(c.pred_task_id))
-        else {
-            return;
-        };
-        data.relations.push(P6Relation {
-            task_pred_id: row.i32(c.task_pred_id),
-            task_id,
-            pred_task_id,
-            relation_type: relation_type_from_xer(row.str(c.pred_type)),
-            lag_hr_cnt: row.f64(c.lag_hr_cnt),
-            proj_id: row.i32(c.proj_id),
-            pred_proj_id: row.i32(c.pred_proj_id),
-            names: None,
-        });
-    });
-
-    let table = take_table("rsrc");
-    let c = ResourceColumns::of(&table);
-    table.reserve(&mut data.resources);
-    table.for_each_row(separators, |row| {
-        let Some(rsrc_id) = row.i32(c.rsrc_id) else {
-            return;
-        };
-        data.resources.push(P6Resource {
-            rsrc_id,
-            name: row.string(c.rsrc_name),
-            short_name: row.string(c.rsrc_short_name),
-            email_addr: row.string(c.email_addr),
-            resource_type: resource_type_from_xer(row.str(c.rsrc_type)),
-            clndr_id: row.i32(c.clndr_id),
-            cost_per_qty: None,
-            max_qty_per_hr: None,
-        });
-    });
-
-    // Rate tables: P6 defines entries by start date; the entry with the
-    // latest start date carries the resource's current rate and max units
-    // (MPXJ keeps the whole table; this model keeps one value). Rows that
-    // share the latest start date, such as one row per shift period for a
-    // resource on a shift, go to the row later in the file. Both choices
-    // are deliberate and differ from MPXJ, which reports the entry in force
-    // at the moment the file is read: here a future-dated entry is reported
-    // as soon as it exists, so the same file always gives the same output,
-    // and same-start shift period rows are not resolved by MPXJ's shift
-    // period grouping (MPXJ commit acdc4ce66: a hash map, so the pick
-    // depends on how the period IDs hash), because P6 keeps a
-    // separate rate per shift period and no single value is right for them.
-    // `pmxml.rs` applies the same rule.
-    let mut latest_rate = LatestRates::default();
-    let table = take_table("rsrcrate");
-    let c = RateColumns::of(&table);
-    table.for_each_row(separators, |row| {
-        let Some(rsrc_id) = row.i32(c.rsrc_id) else {
-            return;
-        };
-        let start = row.datetime(c.start_date);
-        let entry = latest_rate.entry(rsrc_id).or_insert((None, None, None));
-        if entry.0.is_none() || start >= entry.0 {
-            *entry = (start, row.f64(c.cost_per_qty), row.f64(c.max_qty_per_hr));
-        }
-    });
-    for resource in &mut data.resources {
-        if let Some((_, rate, max_units)) = latest_rate.get(&resource.rsrc_id) {
-            resource.cost_per_qty = *rate;
-            resource.max_qty_per_hr = *max_units;
         }
     }
-
-    let table = take_table("taskrsrc");
-    let c = AssignmentColumns::of(&table);
-    table.reserve(&mut data.assignments);
-    table.for_each_row(separators, |row| {
-        let (Some(taskrsrc_id), Some(task_id)) = (row.i32(c.taskrsrc_id), row.i32(c.task_id))
-        else {
-            return;
-        };
-        data.assignments.push(P6Assignment {
-            taskrsrc_id,
-            task_id,
-            rsrc_id: row.i32(c.rsrc_id),
-            act_start_date: row.datetime(c.act_start_date),
-            act_end_date: row.datetime(c.act_end_date),
-            restart_date: row.datetime(c.restart_date),
-            reend_date: row.datetime(c.reend_date),
-            target_start_date: row.datetime(c.target_start_date),
-            target_end_date: row.datetime(c.target_end_date),
-            remain_qty: row.f64(c.remain_qty),
-            act_reg_qty: row.f64(c.act_reg_qty),
-            act_ot_qty: row.f64(c.act_ot_qty),
-            target_cost: row.f64(c.target_cost),
-            remain_cost: row.f64(c.remain_cost),
-            act_reg_cost: row.f64(c.act_reg_cost),
-            act_ot_cost: row.f64(c.act_ot_cost),
-            target_qty_per_hr: row.f64(c.target_qty_per_hr),
-        });
-    });
-
-    Ok(data)
 }
 
 /// What the rows of a table that is not read are, for the tables that add
@@ -798,14 +861,14 @@ const REQUIRED_TABLES: &[&str] = &[
     "schedoptions",
 ];
 
-/// Split one line into `fields` on tabs, honouring XER's quoting rules,
-/// ported from org.mpxj.common.Tokenizer: a `"` opens a quoted section
-/// only at the start of a field; inside it `""` is a literal quote and a
-/// tab does not split.
-fn split_fields<'a>(line: &'a str, fields: &mut Vec<Cow<'a, str>>) {
+/// Split the first `limit` fields of a line into `fields` on tabs,
+/// honouring XER's quoting rules, ported from org.mpxj.common.Tokenizer: a
+/// `"` opens a quoted section only at the start of a field; inside it `""`
+/// is a literal quote and a tab does not split.
+fn split_fields<'a>(line: &'a str, limit: usize, fields: &mut Vec<Cow<'a, str>>) {
     fields.clear();
     let mut rest = Some(line);
-    while let Some(text) = rest {
+    while let Some(text) = rest.filter(|_| fields.len() < limit) {
         let field;
         (field, rest) = if text.starts_with('"') {
             quoted_field(text)
@@ -1113,11 +1176,14 @@ mod tests {
         let mut fields = Vec::new();
         split_fields(
             "%R\t1\t\"has\ttab\"\t\"say \"\"hi\"\"\"\tplain",
+            usize::MAX,
             &mut fields,
         );
         assert_eq!(fields[2], "has\ttab");
         assert_eq!(fields[3], "say \"hi\"");
         assert_eq!(fields[4], "plain");
+        split_fields("%R\t1\t2\t3", 2, &mut fields);
+        assert_eq!(fields, ["%R", "1"]);
     }
 
     #[test]

@@ -49,7 +49,12 @@ pub(crate) struct P6Data<'a> {
     pub projects: Vec<P6Project<'a>>,
     pub calendars: Vec<P6Calendar<'a>>,
     pub wbs: Vec<P6Wbs<'a>>,
+    /// PMXML only; see `activity_rows` for XER.
     pub activities: Vec<P6Activity<'a>>,
+    /// The rows of an XER file's activities, which are read one at a time as
+    /// each becomes a task: all of them at once would take a third of the
+    /// memory a large file needs.
+    pub activity_rows: Option<xer::ActivityRows<'a>>,
     pub relations: Vec<P6Relation<'a>>,
     pub resources: Vec<P6Resource<'a>>,
     pub assignments: Vec<P6Assignment>,
@@ -146,7 +151,19 @@ pub(crate) struct P6Wbs<'a> {
     pub seq_num: Option<i32>,
 }
 
+/// What places an activity in its project.
 #[derive(Debug)]
+pub(crate) struct ActivityKey<'a> {
+    pub task_id: i32,
+    pub proj_id: Option<i32>,
+    pub wbs_id: Option<i32>,
+    /// As [`P6Activity::task_code`].
+    pub task_code: Option<Cow<'a, str>>,
+    /// Position in `P6Data::activities`, or of the row in the XER table.
+    pub index: usize,
+}
+
+#[derive(Debug, Clone)]
 pub(crate) struct P6Activity<'a> {
     pub task_id: i32,
     pub proj_id: Option<i32>,

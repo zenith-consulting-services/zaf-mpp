@@ -24,6 +24,16 @@ use crate::util::sort_dedup_keep_last;
 
 pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
     let mut unread = std::mem::take(&mut data.unread);
+    let mut rows = data.activity_rows.take();
+    let activities: Vec<ActivityKey> = match &mut rows {
+        Some(rows) => std::mem::take(&mut rows.keys),
+        None => activity_keys(&data.activities),
+    };
+    // The whole of an activity. A row is read each time.
+    let mut activity = |key: &ActivityKey| match &mut rows {
+        Some(rows) => Cow::Owned(rows.read(key)),
+        None => Cow::Borrowed(&data.activities[key.index]),
+    };
     // An export can contain several projects: the exported ones plus any
     // they have cross-project relations into. This returns the first
     // exported project (its export flag is set) that has activities. When
@@ -36,7 +46,7 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
     let exported = || data.projects.iter().filter(|p| p.export_flag);
     let mut with_activities: HashSet<Option<i32>> = HashSet::new();
     let mut last = None;
-    for a in &data.activities {
+    for a in &activities {
         // Activities of one project are mostly next to each other.
         if last != Some(a.proj_id) {
             last = Some(a.proj_id);
@@ -137,7 +147,7 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
         .collect();
     let wbs_ids: IdSet = wbs_rows.iter().map(|w| w.wbs_id).collect();
 
-    let mut clash = ClashMap::with_capacity(wbs_rows.len() + data.activities.len());
+    let mut clash = ClashMap::with_capacity(wbs_rows.len() + activities.len());
     for w in &wbs_rows {
         clash.add(w.wbs_id);
     }
@@ -157,10 +167,10 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
     // Activities of the chosen project, grouped by parent WBS. Activity IDs
     // that collide with WBS IDs are remapped here, in file order like MPXJ,
     // and the mapping is kept for predecessor / assignment foreign keys.
-    let mut activity_uid: IdMap<i32> = id_map(data.activities.len());
-    let mut activity_children: IdMap<Vec<&P6Activity>> = id_map(wbs_rows.len());
-    let mut orphan_activities: Vec<&P6Activity> = Vec::new();
-    for a in &data.activities {
+    let mut activity_uid: IdMap<i32> = id_map(activities.len());
+    let mut activity_children: IdMap<Vec<&ActivityKey>> = id_map(wbs_rows.len());
+    let mut orphan_activities: Vec<&ActivityKey> = Vec::new();
+    for a in &activities {
         if proj_id.is_some() && a.proj_id != proj_id && a.proj_id.is_some() {
             continue;
         }
@@ -170,7 +180,7 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
             None => orphan_activities.push(a),
         }
     }
-    let activity_order = |a: &&P6Activity, b: &&P6Activity| {
+    let activity_order = |a: &&ActivityKey, b: &&ActivityKey| {
         // MPXJ's ActivitySorter orders sibling activities by Activity ID
         // using an alphanumeric comparator, so "A9" sorts before "A10"
         // (plain string order would put "A10" first).
@@ -267,7 +277,7 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
             charge_wbs_text(&mut wbs_text, path.len(), "WBS codes")?;
             let auid = activity_uid[&a.task_id];
             tasks.push(new_activity_task(
-                a,
+                &activity(a),
                 auid,
                 Some(uid),
                 level + 1,
@@ -290,7 +300,7 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
     // mirroring MPXJ's `m_project.addTask()` fallback.
     for a in &orphan_activities {
         let auid = activity_uid[&a.task_id];
-        tasks.push(new_activity_task(a, auid, None, 1, "", &context));
+        tasks.push(new_activity_task(&activity(a), auid, None, 1, "", &context));
     }
 
     // Sequential IDs in outline order, 0-based to match the MPP14 reader's
@@ -334,7 +344,7 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
 
     // ---- Relations -----------------------------------------------------
     let mut synthetic_relation_id = 1;
-    let mut external_links = ExternalLinks::new(&data, proj_id, &text);
+    let mut external_links = ExternalLinks::new(&data, &activities, proj_id, &text);
     for r in &data.relations {
         let pred = activity_uid.get(&r.pred_task_id).copied();
         let succ = activity_uid.get(&r.task_id).copied();
@@ -494,10 +504,21 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
         tasks,
         resources,
         assignments,
-        other_projects: other_projects(&data, project, &text)?,
+        other_projects: other_projects(&data, &activities, project, &text)?,
         external_links: external_links.links,
         unread: unread.into_list(),
     })
+}
+
+fn activity_keys<'a>(activities: &'a [P6Activity]) -> Vec<ActivityKey<'a>> {
+    let key = |(index, a): (usize, &'a P6Activity)| ActivityKey {
+        task_id: a.task_id,
+        proj_id: a.proj_id,
+        wbs_id: a.wbs_id,
+        task_code: a.task_code.as_deref().map(Cow::Borrowed),
+        index,
+    };
+    activities.iter().enumerate().map(key).collect()
 }
 
 /// The projects in the file other than `opened`, with their names and how
@@ -505,6 +526,7 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
 /// root WBS name, so the text is counted.
 fn other_projects(
     data: &P6Data,
+    keys: &[ActivityKey],
     opened: &P6Project,
     text: &TextBudget,
 ) -> MppResult<Vec<OtherProject>> {
@@ -512,7 +534,7 @@ fn other_projects(
         return Ok(Vec::new());
     }
     let mut activities: HashMap<Option<i32>, usize> = HashMap::new();
-    for a in &data.activities {
+    for a in keys {
         *activities.entry(a.proj_id).or_default() += 1;
     }
     // XER keeps a project's name on its root WBS, the one whose parent is
@@ -555,10 +577,11 @@ fn copy_text(
 
 /// Collects the relations that have one end in another project.
 struct ExternalLinks<'a> {
-    data: &'a P6Data<'a>,
+    /// The activities in the file.
+    keys: &'a [ActivityKey<'a>],
     proj_id: Option<i32>,
-    /// Every activity in the file by ID, built on the first link.
-    activities: Option<IdMap<&'a P6Activity<'a>>>,
+    /// Those activities by ID, built on the first link.
+    activities: Option<IdMap<&'a ActivityKey<'a>>>,
     /// Project IDs (short names) by object ID.
     projects: IdMap<&'a str>,
     /// Relation IDs seen: a PMXML file can list a relation under both its
@@ -570,10 +593,15 @@ struct ExternalLinks<'a> {
 }
 
 impl<'a> ExternalLinks<'a> {
-    fn new(data: &'a P6Data<'a>, proj_id: Option<i32>, text: &'a TextBudget) -> Self {
+    fn new(
+        data: &'a P6Data<'a>,
+        keys: &'a [ActivityKey<'a>],
+        proj_id: Option<i32>,
+        text: &'a TextBudget,
+    ) -> Self {
         ExternalLinks {
             text,
-            data,
+            keys,
             proj_id,
             activities: None,
             projects: data
@@ -612,10 +640,10 @@ impl<'a> ExternalLinks<'a> {
                 relation.names.as_ref().map(|n| &n.successor),
             ),
         };
-        let data = self.data;
+        let keys = self.keys;
         let activity = self
             .activities
-            .get_or_insert_with(|| data.activities.iter().map(|a| (a.task_id, a)).collect())
+            .get_or_insert_with(|| keys.iter().map(|a| (a.task_id, a)).collect())
             .get(&other_id)
             .copied();
         // The other activity should be in this project and is not there.

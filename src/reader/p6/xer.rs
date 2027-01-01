@@ -867,19 +867,41 @@ const REQUIRED_TABLES: &[&str] = &[
 /// is a literal quote and a tab does not split.
 fn split_fields<'a>(line: &'a str, limit: usize, fields: &mut Vec<Cow<'a, str>>) {
     fields.clear();
-    let mut rest = Some(line);
-    while let Some(text) = rest.filter(|_| fields.len() < limit) {
-        let field;
-        (field, rest) = if text.starts_with('"') {
-            quoted_field(text)
-        } else {
-            match text.bytes().position(|b| b == b'\t') {
-                Some(tab) => (Cow::Borrowed(&text[..tab]), Some(&text[tab + 1..])),
-                None => (Cow::Borrowed(text), None),
-            }
+    let mut start = 0;
+    while fields.len() < limit {
+        let text = &line[start..];
+        if text.starts_with('"') {
+            let (field, rest) = quoted_field(text);
+            fields.push(field);
+            let Some(rest) = rest else { return };
+            start = line.len() - rest.len();
+            continue;
+        }
+        let Some(length) = find_tab(text.as_bytes()) else {
+            fields.push(Cow::Borrowed(text));
+            return;
         };
-        fields.push(field);
+        fields.push(Cow::Borrowed(&text[..length]));
+        start += length + 1;
     }
+}
+
+/// Position of the first tab, looking at eight bytes at a time.
+fn find_tab(text: &[u8]) -> Option<usize> {
+    const ONES: u64 = u64::from_le_bytes([1; 8]);
+    const HIGH: u64 = u64::from_le_bytes([0x80; 8]);
+    let (words, rest) = text.as_chunks::<8>();
+    for (i, word) in words.iter().enumerate() {
+        // A tab becomes a zero byte, and the lowest zero byte is the lowest
+        // one whose high bit is set here.
+        let word = u64::from_le_bytes(*word) ^ (ONES * u64::from(b'\t'));
+        let tabs = word.wrapping_sub(ONES) & !word & HIGH;
+        if tabs != 0 {
+            return Some(i * 8 + tabs.trailing_zeros() as usize / 8);
+        }
+    }
+    let tab = rest.iter().position(|&b| b == b'\t')?;
+    Some(words.len() * 8 + tab)
 }
 
 /// Split the field at the start of `text`, which begins with a `"`, from

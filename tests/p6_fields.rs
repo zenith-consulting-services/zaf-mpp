@@ -170,6 +170,12 @@ fn finished_xer_activity_took_its_working_time() {
     assert_eq!(hours(unknown.actual_duration), Some(48.0));
     assert_eq!(hours(unknown.duration), Some(78.0));
     assert_eq!(hours(unknown.remaining_duration), Some(30.0));
+    // Planned duration stays what it was.
+    for name in ["Ran long", "Suspended", "Unknown"] {
+        let planned = task(&project, name).planned_duration;
+        assert_eq!(hours(planned), Some(40.0), "{name}");
+    }
+    assert!(task(&project, "Main works").planned_duration.is_none());
     assert!(task(&project, "Main works").remaining_duration.is_none());
 }
 
@@ -247,6 +253,74 @@ fn complete_xer_activity_without_an_actual_finish_is_not_still_running() {
         assert_eq!(hours(t.actual_duration), Some(expected), "{name}");
         assert_eq!(hours(t.duration), Some(expected), "{name}");
     }
+}
+
+/// Planned less remaining duration, over planned duration, each measured
+/// across the whole WBS row, as Oracle's data dictionary defines it.
+#[test]
+fn wbs_percent_complete_is_measured_across_the_row() {
+    const DONE: &str = "status_code=TK_Complete|act_start_date=2023-04-03 08:00|\
+                        act_end_date=2023-04-07 16:00";
+    const TWO_WEEKS: &str =
+        "target_start_date=2023-04-03 08:00|target_end_date=2023-04-14 16:00|clndr_id=500";
+    let percent = |tasks: &[String]| {
+        let rows: Vec<String> = tasks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| format!("task_id={}|proj_id=1|wbs_id=12|{t}", 20 + i))
+            .collect();
+        let calendars = [
+            calendar_row(500, 2..=6, "08:00", "16:00") + "|default_flag=Y|day_hr_cnt=8",
+            calendar_row(501, 1..=7, "08:00", "16:00") + "|default_flag=N|day_hr_cnt=8",
+        ];
+        let xer = String::from("ERMHDR\t19.12\r\n")
+            + &table("CALENDAR", &[&calendars[0], &calendars[1]]).replace('#', "|")
+            + &table("PROJECT", &["proj_id=1|proj_short_name=P|clndr_id=500"])
+            + &table(
+                "PROJWBS",
+                &[
+                    "wbs_id=11|proj_id=1|wbs_name=Top",
+                    "wbs_id=12|proj_id=1|parent_wbs_id=11|wbs_name=Row",
+                    "wbs_id=13|proj_id=1|parent_wbs_id=11|wbs_name=Empty",
+                ],
+            )
+            + &table("TASK", &rows.iter().map(String::as_str).collect::<Vec<_>>());
+        let project = zaf_mpp::read_xer_bytes(xer.as_bytes()).expect("sample reads");
+        let percent = |name| task(&project, name).percent_complete;
+        assert_eq!(percent("Top"), percent("Row"));
+        assert_eq!(percent("Empty"), 0.0);
+        percent("Row")
+    };
+    let left = |from: &str, to: &str| {
+        format!("{TWO_WEEKS}|status_code=TK_Active|restart_date={from}|reend_date={to}")
+    };
+    let done = format!("{TWO_WEEKS}|{DONE}");
+
+    // 10 days planned, 3 to go. What the finished one weighs is no matter.
+    let three_days = left("2023-04-12 08:00", "2023-04-14 16:00");
+    assert_eq!(percent(&[done.clone(), three_days.clone()]), 70.0);
+    // The same dates on a 7 day calendar: 12 days planned. With both
+    // calendars below the row, the default one is used.
+    let seven = three_days.replace("clndr_id=500", "clndr_id=501");
+    assert_eq!(percent(std::slice::from_ref(&seven)), 75.0);
+    assert_eq!(percent(&[seven, done.clone()]), 70.0);
+    // A level of effort counts like any other activity.
+    let effort = left("2023-04-10 08:00", "2023-04-14 16:00") + "|task_type=TT_LOE";
+    assert_eq!(percent(&[three_days, effort]), 50.0);
+    // More to go than was planned.
+    let slipped = left("2023-04-17 08:00", "2023-06-30 16:00");
+    assert_eq!(percent(&[done.clone(), slipped]), 0.0);
+    // Not started, without remaining dates.
+    let waiting = format!("{TWO_WEEKS}|status_code=TK_NotStart");
+    assert_eq!(percent(&[waiting]), 0.0);
+
+    // 100% is for finished work: not with a quarter of an hour to go, nor
+    // with a milestone to go.
+    assert_eq!(percent(&[done.clone(), done.clone()]), 100.0);
+    let minutes = left("2023-04-14 15:45", "2023-04-14 16:00");
+    assert_eq!(percent(&[done.clone(), minutes]), 99.0);
+    let milestone = left("2023-04-14 16:00", "2023-04-14 16:00") + "|task_type=TT_FinMile";
+    assert_eq!(percent(&[done, milestone]), 99.0);
 }
 
 #[test]
@@ -481,6 +555,7 @@ fn pmxml_activity_fields() {
     let done = task(&project, "Done");
     assert_eq!(done.percent_complete, 100.0);
     assert_eq!(hours(done.actual_duration), Some(56.0));
+    assert_eq!(hours(done.planned_duration), Some(40.0));
     let part = task(&project, "Part done");
     assert_eq!(part.percent_complete, 40.0);
     assert_eq!(part.percent_complete_type, Some(PercentCompleteType::Units));

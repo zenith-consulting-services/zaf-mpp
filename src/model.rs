@@ -227,7 +227,19 @@ pub struct Task {
     /// [`percent_complete_type`](Task::percent_complete_type) chooses. By
     /// units, an activity without actual units is at 0% even when it has
     /// finished; use `actual_finish` to tell.
+    ///
+    /// A P6 WBS row has its duration percent complete, in whole percent, as
+    /// Oracle's P6 data dictionary defines it: planned less remaining
+    /// duration, over planned duration. Those are the working time from the
+    /// earliest planned start to the latest planned finish below it, and from
+    /// the earliest remaining start to the latest remaining finish. It is not
+    /// an average of the activities, and can be 0 when work has slipped.
     pub percent_complete: f64,
+    /// Planned duration of a P6 activity, which P6 Professional calls original
+    /// duration. It does not change as work goes on, where
+    /// [`duration`](Task::duration) becomes the duration at completion.
+    /// `None` for MPP and for P6 WBS rows.
+    pub planned_duration: Option<MppDuration>,
     /// Remaining duration as the file gives it. `None` for P6 WBS rows.
     pub remaining_duration: Option<MppDuration>,
     /// P6 activities only.

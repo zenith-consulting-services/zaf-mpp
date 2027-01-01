@@ -21,6 +21,8 @@
   planned dates; and `Project::unread`, counts of what the file has and this
   crate does not read.
 - MPP: `Task::deadline`, and `Task::active`, false for an inactive task.
+- P6: `Task::planned_duration`, the original duration. Use it to weight
+  progress by planned work: `duration` is the duration at completion.
 - P6: `Task::activity_id`, `activity_type`, `percent_complete_type`,
   `secondary_constraint_type` and `secondary_constraint_date`.
 - P6: `Task::minutes_per_day`, `minutes_per_week` and `minutes_per_month`
@@ -47,17 +49,20 @@
 - MPP: the critical slack limit is in days whatever unit a task's slack is
   in. It was compared with the number alone.
 - P6: `percent_complete` follows the activity's percent complete type. It
-  was always duration percent complete. WBS rows still average their
-  activities by duration, now of these values. Whether an activity is
+  was always duration percent complete. Whether an activity is
   critical does not depend on the type.
+- P6: a WBS row's `percent_complete` is its duration percent complete as
+  Oracle's P6 data dictionary defines it: planned less remaining duration,
+  over planned duration, each measured from the first start to the last
+  finish of all the work below the row. It was an average of the activities
+  by duration. It is a whole number, 0 when more time remains than was
+  planned, and below 100 until every activity has finished.
 - P6: an activity measured by units that has no actual units is at 0%, even
-  when it has finished, as in MPXJ. WBS rows above it then stay below 100%.
+  when it has finished, as in MPXJ.
 - XER: a started activity's `actual_duration` is the working time from its
   actual start to its actual finish, or to the data date while it is in
   progress, less any suspension. `duration` is that plus what remains. They
-  came from the planned duration, however long the work had taken. WBS rows
-  weight their activities by `duration`, so their `percent_complete` moves
-  too, also where no activity's own percentage changed.
+  came from the planned duration, however long the work had taken.
 - PMXML: `actual_duration` is the file's own value when it has one.
 - PMXML: `Task::baseline` holds the current baseline project's dates,
   duration, work and cost when the file includes it. An activity that is not

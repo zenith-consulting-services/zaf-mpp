@@ -102,7 +102,7 @@ extern "C" {
  * a library that does not report the version you were built for. */
 uint32_t zaf_mpp_abi_version(void);
 
-/* The library's crate version, for example "0.5.1". Static: do not free or
+/* The library's crate version, for example "0.6.0". Static: do not free or
  * modify it. */
 const char *zaf_mpp_version(void);
 

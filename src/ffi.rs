@@ -341,7 +341,7 @@ pub extern "C" fn zaf_mpp_abi_version() -> u32 {
     ZAF_MPP_ABI_VERSION
 }
 
-/// The crate version (for example `"0.5.1"`) as a static, NUL-terminated
+/// The crate version (for example `"0.6.0"`) as a static, NUL-terminated
 /// ASCII string. Valid for as long as the library stays loaded; the
 /// caller must not write to it or free it.
 #[no_mangle]

@@ -66,7 +66,8 @@ function parseProject(input) {
   return JSON.parse(json);
 }
 
-assert.equal(zaf.zaf_mpp_abi_version(), 2, "ABI version");
+const abiVersion = zaf.zaf_mpp_abi_version();
+assert.equal(abiVersion, 2, "ABI version");
 assert.equal(readCString(zaf.zaf_mpp_version() >>> 0), crateVersion, "crate version");
 assert.equal(zaf.zaf_mpp_alloc(0), 0, "alloc(0) is null");
 assert.equal(zaf.zaf_mpp_alloc(0xffffffff), 0, "impossible alloc is null");
@@ -132,5 +133,5 @@ for (const [name, check] of fixtures) {
 }
 
 console.log(
-  `zaf_mpp.wasm ok: version ${crateVersion}, ABI 1, exports ${EXPECTED_EXPORTS.join(", ")}`,
+  `zaf_mpp.wasm ok: version ${crateVersion}, ABI ${abiVersion}, exports ${EXPECTED_EXPORTS.join(", ")}`,
 );

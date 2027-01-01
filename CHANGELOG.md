@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 ### Breaking for Rust callers
 
@@ -55,7 +55,9 @@
 - XER: a started activity's `actual_duration` is the working time from its
   actual start to its actual finish, or to the data date while it is in
   progress, less any suspension. `duration` is that plus what remains. They
-  came from the planned duration, however long the work had taken.
+  came from the planned duration, however long the work had taken. WBS rows
+  weight their activities by `duration`, so their `percent_complete` moves
+  too, also where no activity's own percentage changed.
 - PMXML: `actual_duration` is the file's own value when it has one.
 - PMXML: `Task::baseline` holds the current baseline project's dates,
   duration, work and cost when the file includes it. An activity that is not

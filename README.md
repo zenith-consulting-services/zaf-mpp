@@ -137,7 +137,8 @@ or null".
 with that: it is the simplest, and fine for most schedules. The JSON of a
 very large schedule is larger than the parsed project, though, and both are
 in memory at once. If you expect tens of thousands of tasks, or memory is
-short, as in a browser, read the project in batches of about 1 MiB:
+short, as in a browser (where a text can also be too long for a JavaScript
+string), read the project in batches of about 1 MiB:
 
 ```c
 zaf_mpp_stream *stream = zaf_mpp_stream_open(bytes, len, 0);
@@ -271,6 +272,16 @@ scripts/build-wasm.sh && node scripts/wasm-smoke.mjs   # zaf_mpp.wasm build and 
 corpus file and compares it with `tests/snapshots/corpus_digests.txt`, so
 a change that alters parsed output for any file fails. Set
 `ZAF_MPP_SNAPSHOT_UPDATE=1` to regenerate it after an intentional change.
+
+`tests/stream.rs` checks that the batches are together the full output, and
+that other runs and processes give the same bytes. To compare WebAssembly
+with the native library too:
+
+```sh
+mkdir -p target/digests
+ZAF_MPP_STREAM_DIGESTS="$PWD/target/digests" cargo test --test stream write_digests
+node scripts/wasm-smoke.mjs target/wasm/zaf_mpp.wasm target/digests
+```
 
 ## Licence
 

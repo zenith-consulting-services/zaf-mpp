@@ -51,10 +51,12 @@
 //! or type, increments [`ZAF_MPP_ABI_VERSION`].
 //!
 //! Version 2 has the same functions and envelope as version 1. What changed
-//! is the meaning of two P6 fields: a task's `percent_complete` follows the
+//! is the meaning of two P6 fields. A task's `percent_complete` follows the
 //! activity's percent complete type (it was always duration percent
-//! complete), and for PMXML its `baseline` is the project's current baseline
-//! when the file has it (it was always the planned dates).
+//! complete), and on a WBS row it is the row's own duration percent complete
+//! (it was an average of its activities). For PMXML a task's `baseline` is
+//! the project's current baseline when the file has it (it was always the
+//! planned dates).
 //!
 //! Any JSON number in `<project>` may instead be `null`: `serde_json`
 //! writes a non-finite `f64` (NaN or infinity) as `null`. The MPP reader

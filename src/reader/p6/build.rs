@@ -212,7 +212,11 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
     // like MPXJ's updateStructure(), as an iterative walk. Each WBS path
     // is built once, from its parent's.
     // Every row becomes one task at most.
-    let mut tasks: Vec<Task> = Vec::with_capacity(wbs_rows.len() + activity_uid.len());
+    let most = wbs_rows.len() + activity_uid.len();
+    let mut tasks: Vec<Task> = Vec::with_capacity(most);
+    // What each task adds to the WBS row above it. WBS rows are filled in
+    // from the tasks below them.
+    let mut progress: Vec<Progress> = Vec::with_capacity(most);
 
     struct Frame<'a> {
         children: std::slice::Iter<'a, &'a P6Wbs<'a>>,
@@ -265,6 +269,7 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
         };
         let uid = w.wbs_id;
         tasks.push(new_wbs_task(w, uid, parent_uid, level, &path));
+        progress.push(Progress::default());
         if !expanded.insert(w.wbs_id) {
             continue;
         }
@@ -276,8 +281,10 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
         {
             charge_wbs_text(&mut wbs_text, path.len(), "WBS codes")?;
             let auid = activity_uid[&a.task_id];
+            let a = activity(a);
+            progress.push(Progress::of(&a, &task_calendars));
             tasks.push(new_activity_task(
-                &activity(a),
+                &a,
                 auid,
                 Some(uid),
                 level + 1,
@@ -300,7 +307,9 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
     // mirroring MPXJ's `m_project.addTask()` fallback.
     for a in &orphan_activities {
         let auid = activity_uid[&a.task_id];
-        tasks.push(new_activity_task(&activity(a), auid, None, 1, "", &context));
+        let a = activity(a);
+        progress.push(Progress::of(&a, &task_calendars));
+        tasks.push(new_activity_task(&a, auid, None, 1, "", &context));
     }
 
     // Sequential IDs in outline order, 0-based to match the MPP14 reader's
@@ -461,8 +470,8 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
     // MPXJ leaves P6 WBS rows without dates/durations (its consumers
     // compute them on demand). This model is plain data, so summary rows
     // are populated here: dates as min/max over descendants, work/cost as
-    // sums, percent complete as a planned-duration-weighted average.
-    rollup_summaries(&mut tasks);
+    // sums, percent complete as P6 defines it for WBS rows.
+    rollup_summaries(&mut tasks, &progress, &task_calendars);
 
     // Summary durations: MS Project stores a scheduler-computed duration
     // on every summary row; P6 stores none, so measure working time
@@ -906,9 +915,7 @@ fn duration_percent_complete(a: &P6Activity) -> f64 {
 ///
 /// Without actual units that is 0%, even for a finished activity: MPXJ does
 /// the same, and P6's help says nothing about one. A caller that wants to
-/// know whether an activity has finished should use its actual finish. The
-/// 0% also counts in the average of the WBS rows above it, which then stay
-/// below 100% when all their work is done.
+/// know whether an activity has finished should use its actual finish.
 fn units_percent_complete(a: &P6Activity) -> f64 {
     a.units_pct_complete.unwrap_or_else(|| {
         let total = |values: [Option<f64>; 2]| sum_options(&values).unwrap_or(0.0);
@@ -1068,6 +1075,7 @@ fn new_activity_task(
         actual_finish: a.act_end_date,
         duration: durations.at_completion.map(hours),
         actual_duration: durations.actual.map(hours),
+        planned_duration: a.target_drtn_hr_cnt.map(hours),
         remaining_duration: a.remain_drtn_hr_cnt.map(hours),
         work: work.map(hours),
         actual_work: actual_work.map(hours),
@@ -1137,6 +1145,7 @@ pub(crate) fn blank_task(unique_id: i32) -> Task {
         work: None,
         actual_work: None,
         percent_complete: 0.0,
+        planned_duration: None,
         remaining_duration: None,
         percent_complete_type: None,
         physical_percent_complete: None,
@@ -1181,15 +1190,142 @@ fn sum_options(values: &[Option<f64>]) -> Option<f64> {
     }
 }
 
+/// What a WBS row's percent complete needs to know of the work below it.
+///
+/// Oracle's P6 data dictionary defines "Duration % Complete" of an activity,
+/// WBS or project as planned less remaining duration, over planned duration,
+/// always 0 to 100. The WBS fields in its web services reference define the
+/// two: "the total working days between planned start and finish dates in the
+/// WBS" (`SummaryPlannedDuration`) and "the total working time from the WBS
+/// remaining start date to the remaining finish date"
+/// (`SummaryRemainingDuration`), where the start is the earliest "of all
+/// activities assigned to the WBS". So no activity type is left out. The
+/// planned dates are the project's current ones, as in the data dictionary,
+/// not its baseline's, where the web services page says "baseline planned
+/// duration" for the percentage (`SummaryDurationPercentComplete`). P6's
+/// schedule percent complete is another measure, of where the data date falls
+/// between the baseline dates, and not of progress. MPXJ has neither for a
+/// WBS row.
+#[derive(Debug, Default, Clone, Copy)]
+struct Progress {
+    planned_start: Option<MppDateTime>,
+    planned_finish: Option<MppDateTime>,
+    remaining_start: Option<MppDateTime>,
+    remaining_finish: Option<MppDateTime>,
+    /// Whether there are activities, whether any has started, and whether
+    /// any has not finished.
+    any: bool,
+    started: bool,
+    unfinished: bool,
+    calendar: SharedCalendar,
+}
+
+/// The calendar that all activities below a WBS row use, if it is one.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+enum SharedCalendar {
+    #[default]
+    Unknown,
+    One(i32),
+    Mixed,
+}
+
+impl Progress {
+    fn of(a: &P6Activity, calendars: &TaskCalendars) -> Progress {
+        let finished = a.act_end_date.is_some() || a.completed;
+        // Without remaining dates an unfinished activity has its early, or
+        // its planned ones.
+        let remaining = |dates: [Option<MppDateTime>; 3]| {
+            let date = dates.into_iter().flatten().next();
+            date.filter(|_| !finished)
+        };
+        Progress {
+            planned_start: a.target_start_date.or(a.target_end_date),
+            planned_finish: a.target_end_date.or(a.target_start_date),
+            remaining_start: remaining([a.restart_date, a.early_start_date, a.target_start_date]),
+            remaining_finish: remaining([a.reend_date, a.early_end_date, a.target_end_date]),
+            any: true,
+            started: finished || a.act_start_date.is_some() || a.in_progress,
+            unfinished: !finished,
+            calendar: match a.clndr_id.filter(|id| calendars.by_id.contains_key(id)) {
+                Some(id) => SharedCalendar::One(id),
+                None => calendars
+                    .default
+                    .map_or(SharedCalendar::Unknown, SharedCalendar::One),
+            },
+        }
+    }
+
+    fn add(&mut self, other: Progress) {
+        self.planned_start = min_option(self.planned_start, other.planned_start);
+        self.planned_finish = max_option(self.planned_finish, other.planned_finish);
+        self.remaining_start = min_option(self.remaining_start, other.remaining_start);
+        self.remaining_finish = max_option(self.remaining_finish, other.remaining_finish);
+        self.any |= other.any;
+        self.started |= other.started;
+        self.unfinished |= other.unfinished;
+        self.calendar = match (self.calendar, other.calendar) {
+            (SharedCalendar::Unknown, calendar) | (calendar, SharedCalendar::Unknown) => calendar,
+            (a, b) if a == b => a,
+            _ => SharedCalendar::Mixed,
+        };
+    }
+
+    /// Duration percent complete, in whole percent. It departs from P6's
+    /// formula in two ways. It is less than 100 while any activity has not
+    /// finished, where the formula gives 100 if only milestones are left. And
+    /// it is 0 until an activity has started, where the formula gives more if
+    /// the remaining dates now span less time than the planned ones.
+    ///
+    /// It is also 0 when the remaining time is not known: an unfinished row
+    /// without remaining dates, or with a start after the finish.
+    fn percent_complete(&self, calendars: &TaskCalendars) -> f64 {
+        if !self.unfinished {
+            return if self.any { 100.0 } else { 0.0 };
+        }
+        if !self.started {
+            return 0.0;
+        }
+        let (Some(remaining_start), Some(remaining_finish)) =
+            (self.remaining_start, self.remaining_finish)
+        else {
+            return 0.0;
+        };
+        if remaining_start > remaining_finish {
+            return 0.0;
+        }
+        // Ported from `RollupHelper.rollupCalendars`: the calendar all
+        // activities share, or the project's default one.
+        let id = match self.calendar {
+            SharedCalendar::One(id) => Some(id),
+            _ => calendars.default,
+        };
+        let Some(calendar) = id.and_then(|id| calendars.by_id.get(&id)) else {
+            return 0.0;
+        };
+        let seconds = |from: Option<MppDateTime>, to: Option<MppDateTime>| match (from, to) {
+            (Some(from), Some(to)) if from < to => working_seconds(&calendar.hours, from, to),
+            _ => 0,
+        };
+        let planned = seconds(self.planned_start, self.planned_finish) as f64;
+        let remaining = seconds(Some(remaining_start), Some(remaining_finish)) as f64;
+        if planned <= 0.0 {
+            return 0.0;
+        }
+        ((planned - remaining) * 100.0 / planned)
+            .round()
+            .clamp(0.0, 99.0)
+    }
+}
+
 /// Populate summary (WBS) rows from their descendants: dates min/max,
-/// duration/work/cost sums of leaf values, percent complete weighted by
-/// planned duration. Summaries keep `critical: false`: P6 has no WBS-level
+/// work/cost sums of leaf values, percent complete from planned and remaining
+/// dates (see [`Progress`]). Summaries keep `critical: false`: P6 has no WBS-level
 /// criticality (MS Project's scheduler computes summary slack from summary
 /// dates, which P6 data cannot reproduce), and inferring it from children
 /// over-marks bands that merely contain critical work. Bottom-up: children
 /// always appear after their parent in outline order, so a reverse pass
 /// accumulates correctly.
-fn rollup_summaries(tasks: &mut [Task]) {
+fn rollup_summaries(tasks: &mut [Task], progress: &[Progress], calendars: &TaskCalendars) {
     #[derive(Default, Clone)]
     struct Acc {
         start: Option<crate::util::MppDateTime>,
@@ -1201,8 +1337,7 @@ fn rollup_summaries(tasks: &mut [Task]) {
         actual_cost: f64,
         baseline_cost: f64,
         has_baseline_cost: bool,
-        weighted_pct: f64,
-        weight: f64,
+        progress: Progress,
         baseline_start: Option<crate::util::MppDateTime>,
         baseline_finish: Option<crate::util::MppDateTime>,
     }
@@ -1212,14 +1347,7 @@ fn rollup_summaries(tasks: &mut [Task]) {
     for idx in (0..tasks.len()).rev() {
         let (uid, parent) = (tasks[idx].unique_id, tasks[idx].parent_task_unique_id);
 
-        // A summary's own weight towards ITS parent is the accumulated
-        // weight of its subtree (summaries carry no duration of their
-        // own), so a multi-level hierarchy propagates percent complete all
-        // the way to the root. The exact (unrounded) percentage travels
-        // upward so rounding never compounds across levels.
-        let mut subtree_weight = 0.0;
-        let mut subtree_pct_exact = 0.0;
-
+        let mut progress = progress[idx];
         if tasks[idx].summary {
             if let Some(acc) = accs.remove(&uid) {
                 let t = &mut tasks[idx];
@@ -1240,16 +1368,8 @@ fn rollup_summaries(tasks: &mut [Task]) {
                 // carry (deliverable variance and planned-% need them).
                 t.baseline.start = acc.baseline_start;
                 t.baseline.finish = acc.baseline_finish;
-                if acc.weight > 0.0 {
-                    // Whole-percent rounding matches MS Project, which
-                    // stores every percent complete as an integer — the
-                    // same schedule then reads identically from either
-                    // format's file. Only the stored value is rounded;
-                    // the exact fraction continues up the hierarchy.
-                    subtree_pct_exact = acc.weighted_pct / acc.weight;
-                    subtree_weight = acc.weight;
-                    t.percent_complete = subtree_pct_exact.round();
-                }
+                progress = acc.progress;
+                t.percent_complete = progress.percent_complete(calendars);
             }
         }
 
@@ -1273,28 +1393,7 @@ fn rollup_summaries(tasks: &mut [Task]) {
         }
         up.baseline_start = min_option(up.baseline_start, t.baseline.start);
         up.baseline_finish = max_option(up.baseline_finish, t.baseline.finish);
-        // Weight by the current at-completion duration, and by the planned
-        // one only without it. This is an average of the percentages shown,
-        // not total actual over total duration: P6 measures duration percent
-        // complete against the planned duration, and physical and units
-        // percent complete not by duration at all.
-        let weight = if t.summary {
-            subtree_weight
-        } else {
-            t.duration
-                .or(t.baseline.duration)
-                .map(|d| d.value)
-                .unwrap_or(0.0)
-        };
-        if weight > 0.0 {
-            let pct = if t.summary {
-                subtree_pct_exact
-            } else {
-                t.percent_complete
-            };
-            up.weighted_pct += pct * weight;
-            up.weight += weight;
-        }
+        up.progress.add(progress);
     }
 }
 

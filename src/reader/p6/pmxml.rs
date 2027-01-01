@@ -252,6 +252,7 @@ fn parse_project(data: &mut P6Data, project: Node) {
                 child_str(activity, "Type").and_then(activity_type_from_xml),
             ),
             completed: child_str(activity, "Status") == Some("Completed"),
+            in_progress: child_str(activity, "Status") == Some("In Progress"),
             clndr_id: child_i32(activity, "CalendarObjectId"),
             target_drtn_hr_cnt: child_f64(activity, "PlannedDuration"),
             remain_drtn_hr_cnt: child_f64(activity, "RemainingDuration"),

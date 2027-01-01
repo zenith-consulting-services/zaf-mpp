@@ -35,10 +35,11 @@
  * increments the ABI version.
  *
  * Version 2 has the same functions and result shapes as version 1, but two P6
- * fields changed meaning: a task's percent_complete follows the activity's
- * percent complete type (it was always duration percent complete), and for
- * PMXML its baseline is the project's current baseline when the file has it
- * (it was always the planned dates).
+ * fields changed meaning. A task's percent_complete follows the activity's
+ * percent complete type (it was always duration percent complete), and on a
+ * WBS row it is the row's own duration percent complete (it was an average of
+ * its activities). For PMXML a task's baseline is the project's current
+ * baseline when the file has it (it was always the planned dates).
  *
  * Handled safely: input NULL with len 0 (an empty file); input NULL with
  * len > 0, or len > PTRDIFF_MAX (invalid_argument, the pointer is not read);

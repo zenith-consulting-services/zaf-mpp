@@ -778,6 +778,7 @@ impl<'a> ActivityRows<'a> {
             task_code: row.string(c.task_code),
             activity_type: activity_type_from_xer(row.str(c.task_type)),
             completed: row.str(c.status_code) == Some("TK_Complete"),
+            in_progress: row.str(c.status_code) == Some("TK_Active"),
             clndr_id: row.i32(c.clndr_id),
             target_drtn_hr_cnt: row.f64(c.target_drtn_hr_cnt),
             remain_drtn_hr_cnt: row.f64(c.remain_drtn_hr_cnt),

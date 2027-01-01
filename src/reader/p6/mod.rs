@@ -174,6 +174,8 @@ pub(crate) struct P6Activity<'a> {
     pub activity_type: Option<ActivityType>,
     /// Marked as completed.
     pub completed: bool,
+    /// Marked as started and not completed.
+    pub in_progress: bool,
     pub clndr_id: Option<i32>,
 
     pub target_drtn_hr_cnt: Option<f64>,

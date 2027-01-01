@@ -88,9 +88,9 @@ impl<'a> Row<'_, 'a> {
     fn f64(&self, column: usize) -> Option<f64> {
         let raw = trim(self.str(column)?);
         let Separators { decimal, group } = self.separators;
-        if let Some(value) = plain_number(raw) {
-            // Unless what was read as a point means something else.
-            if decimal == '.' && group == ',' {
+        // `plain_number` takes a point as the decimal separator.
+        if decimal == '.' && group == ',' {
+            if let Some(value) = plain_number(raw) {
                 return Some(value);
             }
         }

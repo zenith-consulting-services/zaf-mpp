@@ -102,8 +102,9 @@
 //!   limited to 16 times the size of the file plus 1 MiB, so memory stays
 //!   in proportion to it: the text and aliases of MPP custom fields, the
 //!   names of MPP calendar exceptions, and the names in `other_projects`
-//!   and `external_links`. The repeating calendar exceptions of an MPP
-//!   file may fall on 1,000,000 days in total, past which it is refused
+//!   and `external_links`. MPP calendars can share their exceptions, and
+//!   each copy of one counts as 256 bytes towards it. The repeating
+//!   calendar exceptions of an MPP file may fall on 1,000,000 days in total, past which it is refused
 //!   with a `corrupt` error. PMXML with more than 128 XML namespace declarations in scope
 //!   at one element, or more than 1024 attributes on one, is refused with
 //!   a `corrupt` error. P6 dates outside the years 1000 to 9999 are read

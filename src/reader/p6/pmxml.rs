@@ -113,168 +113,255 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
         }
     }
 
-    // Projects. Baseline projects (<BaselineProject>) are out of scope,
-    // matching this crate's single-schedule model; the planned-value
-    // baseline is populated by the builder instead.
     for project in children(root, "Project") {
-        let proj_id = child_i32(project, "ObjectId");
+        parse_project(&mut data, project);
+    }
 
-        for calendar in children(project, "Calendar") {
-            data.calendars.push(parse_calendar(calendar));
+    // Baseline projects are copies of a project, with the same elements.
+    // Only those a project names as its current baseline are read.
+    let mut current: std::collections::HashSet<i32> =
+        data.projects.iter().filter_map(|p| p.baseline_id).collect();
+    for baseline in children(root, "BaselineProject") {
+        let object_id = child_i32(baseline, "ObjectId");
+        if !object_id.is_some_and(|id| current.remove(&id)) {
+            data.unread.add("other baselines", 1);
+            continue;
         }
-
-        // The lag calendar is also a project attribute. The schedule options
-        // win when present, ported from XmlProjectReader.
-        let options = child(project, "ScheduleOptions");
-
-        data.projects.push(P6Project {
-            proj_id,
-            short_name: child_string(project, "Id"),
-            // PMXML marks the projects a file references but does not
-            // contain with External=true; the exported project is the
-            // non-external one, ported from XmlProjectReader.
-            export_flag: !child_bool(project, "External"),
-            last_recalc_date: child_datetime(project, "DataDate"),
-            plan_start_date: child_datetime(project, "PlannedStartDate"),
-            scd_end_date: child_datetime(project, "ScheduledFinishDate"),
-            critical_drtn_hr_cnt: child_f64(project, "CriticalActivityFloatLimit"),
-            critical_path_type_is_longest_path: child_str(project, "CriticalActivityPathType")
-                == Some("Longest Path"),
-            total_float_type: TotalFloatType::from_xml(
-                options.and_then(|o| child_str(o, "ComputeTotalFloatType")),
-            ),
-            lag_calendar: LagCalendar::from_xml(child_str(
-                options.unwrap_or(project),
-                "RelationshipLagCalendar",
-            )),
-            clndr_id: child_i32(project, "ActivityDefaultCalendarObjectId"),
-            wbs_code_separator: child_string(project, "WBSCodeSeparator"),
-            guid: parse_guid(child_str(project, "GUID")),
+        let mut copy = P6Data::default();
+        parse_project(&mut copy, baseline);
+        data.baselines.push(P6Baseline {
+            object_id,
+            activities: copy.activities,
+            assignments: copy.assignments,
         });
-
-        for wbs in children(project, "WBS") {
-            let Some(wbs_id) = child_i32(wbs, "ObjectId") else {
-                continue;
-            };
-            data.wbs.push(P6Wbs {
-                wbs_id,
-                parent_wbs_id: child_i32(wbs, "ParentObjectId"),
-                proj_id,
-                name: child_string(wbs, "Name"),
-                short_name: child_string(wbs, "Code"),
-                seq_num: child_i32(wbs, "SequenceNumber"),
-            });
-        }
-
-        for activity in children(project, "Activity") {
-            let Some(task_id) = child_i32(activity, "ObjectId") else {
-                continue;
-            };
-            data.activities.push(P6Activity {
-                task_id,
-                proj_id: child_i32(activity, "ProjectObjectId").or(proj_id),
-                wbs_id: child_i32(activity, "WBSObjectId"),
-                name: child_string(activity, "Name"),
-                task_code: child_string(activity, "Id"),
-                task_type: child_str(activity, "Type")
-                    .and_then(activity_type_from_xml)
-                    .map(str::to_string),
-                status_code: child_str(activity, "Status")
-                    .and_then(activity_status_from_xml)
-                    .map(str::to_string),
-                clndr_id: child_i32(activity, "CalendarObjectId"),
-                target_drtn_hr_cnt: child_f64(activity, "PlannedDuration"),
-                remain_drtn_hr_cnt: child_f64(activity, "RemainingDuration"),
-                at_completion_drtn_hr_cnt: child_f64(activity, "AtCompletionDuration"),
-                actual_drtn_hr_cnt: child_f64(activity, "ActualDuration"),
-                // PMXML stores percentages as fractions (0.6 = 60%),
-                // ported from XmlProjectReader.reversePercentage.
-                duration_pct_complete: child_f64(activity, "DurationPercentComplete")
-                    .map(|f| f * 100.0),
-                act_start_date: child_datetime(activity, "ActualStartDate"),
-                act_end_date: child_datetime(activity, "ActualFinishDate"),
-                restart_date: child_datetime(activity, "RemainingEarlyStartDate"),
-                reend_date: child_datetime(activity, "RemainingEarlyFinishDate"),
-                target_start_date: child_datetime(activity, "PlannedStartDate"),
-                target_end_date: child_datetime(activity, "PlannedFinishDate"),
-                // P6 leaves early/late dates out of PMXML; the remaining
-                // early/late dates are their equivalents for incomplete
-                // work, ported from XmlProjectReader's comment on this.
-                early_start_date: child_datetime(activity, "RemainingEarlyStartDate"),
-                early_end_date: child_datetime(activity, "RemainingEarlyFinishDate"),
-                late_start_date: child_datetime(activity, "RemainingLateStartDate"),
-                late_end_date: child_datetime(activity, "RemainingLateFinishDate"),
-                start_date: child_datetime(activity, "StartDate"),
-                finish_date: child_datetime(activity, "FinishDate"),
-                expect_end_date: child_datetime(activity, "ExpectedFinishDate"),
-                cstr_type: child_str(activity, "PrimaryConstraintType")
-                    .and_then(constraint_type_from_xml)
-                    .map(str::to_string),
-                cstr_date: child_datetime(activity, "PrimaryConstraintDate"),
-                total_float_hr_cnt: child_f64(activity, "TotalFloat"),
-                free_float_hr_cnt: child_f64(activity, "FreeFloat"),
-                calculated_float: None,
-                driving_path: child_bool(activity, "IsLongestPath"),
-                act_work_qty: child_f64(activity, "ActualLaborUnits"),
-                act_equip_qty: child_f64(activity, "ActualNonLaborUnits"),
-                remain_work_qty: child_f64(activity, "RemainingLaborUnits"),
-                remain_equip_qty: child_f64(activity, "RemainingNonLaborUnits"),
-                target_work_qty: child_f64(activity, "PlannedLaborUnits"),
-                target_equip_qty: child_f64(activity, "PlannedNonLaborUnits"),
-            });
-        }
-
-        for relation in children(project, "Relationship") {
-            let (Some(pred), Some(succ)) = (
-                child_i32(relation, "PredecessorActivityObjectId"),
-                child_i32(relation, "SuccessorActivityObjectId"),
-            ) else {
-                continue;
-            };
-            data.relations.push(P6Relation {
-                task_pred_id: child_i32(relation, "ObjectId"),
-                task_id: succ,
-                pred_task_id: pred,
-                pred_type: child_str(relation, "Type")
-                    .and_then(relation_type_from_xml)
-                    .map(str::to_string),
-                lag_hr_cnt: child_f64(relation, "Lag"),
-            });
-        }
-
-        for assignment in children(project, "ResourceAssignment") {
-            let (Some(taskrsrc_id), Some(task_id)) = (
-                child_i32(assignment, "ObjectId"),
-                child_i32(assignment, "ActivityObjectId"),
-            ) else {
-                continue;
-            };
-            data.assignments.push(P6Assignment {
-                taskrsrc_id,
-                task_id,
-                rsrc_id: child_i32(assignment, "ResourceObjectId"),
-                act_start_date: child_datetime(assignment, "ActualStartDate"),
-                act_end_date: child_datetime(assignment, "ActualFinishDate"),
-                restart_date: child_datetime(assignment, "RemainingStartDate"),
-                reend_date: child_datetime(assignment, "RemainingFinishDate"),
-                target_start_date: child_datetime(assignment, "PlannedStartDate"),
-                target_end_date: child_datetime(assignment, "PlannedFinishDate"),
-                remain_qty: child_f64(assignment, "RemainingUnits"),
-                // PMXML's ActualUnits / ActualCost already include
-                // overtime, so the overtime slots stay empty (the XER
-                // reader sums regular + overtime instead).
-                act_reg_qty: child_f64(assignment, "ActualUnits"),
-                act_ot_qty: None,
-                target_cost: child_f64(assignment, "PlannedCost"),
-                remain_cost: child_f64(assignment, "RemainingCost"),
-                act_reg_cost: child_f64(assignment, "ActualCost"),
-                act_ot_cost: None,
-                target_qty_per_hr: child_f64(assignment, "PlannedUnitsPerTime"),
-            });
-        }
     }
 
     Ok(data)
+}
+
+/// What an element that is not read adds to a project or an activity. The
+/// names are those of P6's own schema, as MPXJ's `primavera.schema` classes
+/// have them (`ProjectType`, `ActivityType`). `codes` says whose codes a
+/// `<Code>` element here assigns.
+fn unread_element(name: &str, codes: &'static str) -> Option<&'static str> {
+    match name {
+        "Code" => Some(codes),
+        "UDF" => Some("user field values"),
+        "ActivityNote" | "ProjectNote" => Some("notebook entries"),
+        "ActivityStep" => Some("steps"),
+        "ActivityExpense" => Some("expenses"),
+        "Document" | "ProjectDocument" => Some("document links"),
+        "Risk" => Some("risks"),
+        "ProjectIssue" => Some("issues"),
+        "ActivityPeriodActual" | "ResourceAssignmentPeriodActual" => Some("past period actuals"),
+        "WBSMilestone" => Some("WBS milestones"),
+        _ => None,
+    }
+}
+
+/// Read one `<Project>` or `<BaselineProject>` element into `data`.
+fn parse_project(data: &mut P6Data, project: Node) {
+    let proj_id = child_i32(project, "ObjectId");
+
+    for child in project.children().filter(Node::is_element) {
+        if let Some(what) = unread_element(child.tag_name().name(), "project code assignments") {
+            data.unread.add(what, 1);
+        }
+    }
+
+    for calendar in children(project, "Calendar") {
+        data.calendars.push(parse_calendar(calendar));
+    }
+
+    // The lag calendar is also a project attribute. The schedule options
+    // win when present, ported from XmlProjectReader.
+    let options = child(project, "ScheduleOptions");
+
+    data.projects.push(P6Project {
+        proj_id,
+        short_name: child_string(project, "Id"),
+        name: child_string(project, "Name"),
+        // PMXML marks the projects a file references but does not
+        // contain with External=true; the exported project is the
+        // non-external one, ported from XmlProjectReader.
+        export_flag: !child_bool(project, "External"),
+        last_recalc_date: child_datetime(project, "DataDate"),
+        plan_start_date: child_datetime(project, "PlannedStartDate"),
+        scd_end_date: child_datetime(project, "ScheduledFinishDate"),
+        plan_end_date: child_datetime(project, "MustFinishByDate"),
+        // Newer files have this on the project as well as in its options.
+        progress_mode: options
+            .and_then(|o| child_str(o, "OutOfSequenceScheduleType"))
+            .or_else(|| child_str(project, "OutOfSequenceScheduleType"))
+            .and_then(progress_mode_from_xml),
+        baseline_id: child_i32(project, "CurrentBaselineProjectObjectId"),
+        critical_drtn_hr_cnt: child_f64(project, "CriticalActivityFloatLimit"),
+        critical_path_type_is_longest_path: child_str(project, "CriticalActivityPathType")
+            == Some("Longest Path"),
+        total_float_type: TotalFloatType::from_xml(
+            options.and_then(|o| child_str(o, "ComputeTotalFloatType")),
+        ),
+        lag_calendar: LagCalendar::from_xml(child_str(
+            options.unwrap_or(project),
+            "RelationshipLagCalendar",
+        )),
+        clndr_id: child_i32(project, "ActivityDefaultCalendarObjectId"),
+        wbs_code_separator: child_string(project, "WBSCodeSeparator"),
+        guid: parse_guid(child_str(project, "GUID")),
+    });
+
+    for wbs in children(project, "WBS") {
+        let Some(wbs_id) = child_i32(wbs, "ObjectId") else {
+            continue;
+        };
+        data.wbs.push(P6Wbs {
+            wbs_id,
+            parent_wbs_id: child_i32(wbs, "ParentObjectId"),
+            proj_id,
+            name: child_string(wbs, "Name"),
+            short_name: child_string(wbs, "Code"),
+            seq_num: child_i32(wbs, "SequenceNumber"),
+        });
+    }
+
+    for activity in children(project, "Activity") {
+        for child in activity.children().filter(Node::is_element) {
+            if let Some(what) = unread_element(child.tag_name().name(), "activity code assignments")
+            {
+                data.unread.add(what, 1);
+            }
+        }
+        let Some(task_id) = child_i32(activity, "ObjectId") else {
+            continue;
+        };
+        data.activities.push(P6Activity {
+            task_id,
+            proj_id: child_i32(activity, "ProjectObjectId").or(proj_id),
+            wbs_id: child_i32(activity, "WBSObjectId"),
+            name: child_string(activity, "Name"),
+            task_code: child_string(activity, "Id"),
+            task_type: child_str(activity, "Type")
+                .and_then(activity_type_from_xml)
+                .map(str::to_string),
+            status_code: child_str(activity, "Status")
+                .and_then(activity_status_from_xml)
+                .map(str::to_string),
+            clndr_id: child_i32(activity, "CalendarObjectId"),
+            target_drtn_hr_cnt: child_f64(activity, "PlannedDuration"),
+            remain_drtn_hr_cnt: child_f64(activity, "RemainingDuration"),
+            at_completion_drtn_hr_cnt: child_f64(activity, "AtCompletionDuration"),
+            actual_drtn_hr_cnt: child_f64(activity, "ActualDuration"),
+            // PMXML stores percentages as fractions (0.6 = 60%),
+            // ported from XmlProjectReader.reversePercentage.
+            duration_pct_complete: child_f64(activity, "DurationPercentComplete")
+                .map(|f| f * 100.0),
+            complete_pct_type: child_str(activity, "PercentCompleteType")
+                .and_then(percent_complete_type_from_xml)
+                .map(str::to_string),
+            phys_complete_pct: child_f64(activity, "PhysicalPercentComplete").map(|f| f * 100.0),
+            units_pct_complete: child_f64(activity, "UnitsPercentComplete").map(|f| f * 100.0),
+            pct_complete: child_f64(activity, "PercentComplete").map(|f| f * 100.0),
+            act_start_date: child_datetime(activity, "ActualStartDate"),
+            act_end_date: child_datetime(activity, "ActualFinishDate"),
+            suspend_date: child_datetime(activity, "SuspendDate"),
+            resume_date: child_datetime(activity, "ResumeDate"),
+            restart_date: child_datetime(activity, "RemainingEarlyStartDate"),
+            reend_date: child_datetime(activity, "RemainingEarlyFinishDate"),
+            target_start_date: child_datetime(activity, "PlannedStartDate"),
+            target_end_date: child_datetime(activity, "PlannedFinishDate"),
+            // P6 leaves early/late dates out of PMXML; the remaining
+            // early/late dates are their equivalents for incomplete
+            // work, ported from XmlProjectReader's comment on this.
+            early_start_date: child_datetime(activity, "RemainingEarlyStartDate"),
+            early_end_date: child_datetime(activity, "RemainingEarlyFinishDate"),
+            late_start_date: child_datetime(activity, "RemainingLateStartDate"),
+            late_end_date: child_datetime(activity, "RemainingLateFinishDate"),
+            start_date: child_datetime(activity, "StartDate"),
+            finish_date: child_datetime(activity, "FinishDate"),
+            expect_end_date: child_datetime(activity, "ExpectedFinishDate"),
+            cstr_type: child_str(activity, "PrimaryConstraintType")
+                .and_then(constraint_type_from_xml)
+                .map(str::to_string),
+            cstr_date: child_datetime(activity, "PrimaryConstraintDate"),
+            cstr_type2: child_str(activity, "SecondaryConstraintType")
+                .and_then(constraint_type_from_xml)
+                .map(str::to_string),
+            cstr_date2: child_datetime(activity, "SecondaryConstraintDate"),
+            total_float_hr_cnt: child_f64(activity, "TotalFloat"),
+            free_float_hr_cnt: child_f64(activity, "FreeFloat"),
+            calculated_float: None,
+            driving_path: child_bool(activity, "IsLongestPath"),
+            act_work_qty: child_f64(activity, "ActualLaborUnits"),
+            act_equip_qty: child_f64(activity, "ActualNonLaborUnits"),
+            remain_work_qty: child_f64(activity, "RemainingLaborUnits"),
+            remain_equip_qty: child_f64(activity, "RemainingNonLaborUnits"),
+            target_work_qty: child_f64(activity, "PlannedLaborUnits"),
+            target_equip_qty: child_f64(activity, "PlannedNonLaborUnits"),
+        });
+    }
+
+    for relation in children(project, "Relationship") {
+        let (Some(pred), Some(succ)) = (
+            child_i32(relation, "PredecessorActivityObjectId"),
+            child_i32(relation, "SuccessorActivityObjectId"),
+        ) else {
+            continue;
+        };
+        let end = |project, activity| EndName {
+            project: child_string(relation, project),
+            activity: child_string(relation, activity),
+        };
+        let successor_project = child_i32(relation, "SuccessorProjectObjectId");
+        let predecessor_project = child_i32(relation, "PredecessorProjectObjectId");
+        data.relations.push(P6Relation {
+            task_pred_id: child_i32(relation, "ObjectId"),
+            task_id: succ,
+            pred_task_id: pred,
+            pred_type: child_str(relation, "Type")
+                .and_then(relation_type_from_xml)
+                .map(str::to_string),
+            lag_hr_cnt: child_f64(relation, "Lag"),
+            proj_id: successor_project,
+            pred_proj_id: predecessor_project,
+            names: (successor_project != predecessor_project).then(|| {
+                Box::new(RelationNames {
+                    successor: end("SuccessorProjectId", "SuccessorActivityId"),
+                    predecessor: end("PredecessorProjectId", "PredecessorActivityId"),
+                })
+            }),
+        });
+    }
+
+    for assignment in children(project, "ResourceAssignment") {
+        let (Some(taskrsrc_id), Some(task_id)) = (
+            child_i32(assignment, "ObjectId"),
+            child_i32(assignment, "ActivityObjectId"),
+        ) else {
+            continue;
+        };
+        data.assignments.push(P6Assignment {
+            taskrsrc_id,
+            task_id,
+            rsrc_id: child_i32(assignment, "ResourceObjectId"),
+            act_start_date: child_datetime(assignment, "ActualStartDate"),
+            act_end_date: child_datetime(assignment, "ActualFinishDate"),
+            restart_date: child_datetime(assignment, "RemainingStartDate"),
+            reend_date: child_datetime(assignment, "RemainingFinishDate"),
+            target_start_date: child_datetime(assignment, "PlannedStartDate"),
+            target_end_date: child_datetime(assignment, "PlannedFinishDate"),
+            remain_qty: child_f64(assignment, "RemainingUnits"),
+            // PMXML's ActualUnits / ActualCost already include
+            // overtime, so the overtime slots stay empty (the XER
+            // reader sums regular + overtime instead).
+            act_reg_qty: child_f64(assignment, "ActualUnits"),
+            act_ot_qty: None,
+            target_cost: child_f64(assignment, "PlannedCost"),
+            remain_cost: child_f64(assignment, "RemainingCost"),
+            act_reg_cost: child_f64(assignment, "ActualCost"),
+            act_ot_cost: None,
+            target_qty_per_hr: child_f64(assignment, "PlannedUnitsPerTime"),
+        });
+    }
 }
 
 /// Parse one `<Calendar>` element, ported from

@@ -12,20 +12,23 @@ use std::collections::{HashMap, HashSet};
 use super::*;
 use crate::error::{corrupt, MppError, MppResult};
 use crate::model::{
-    Assignment, Baseline, Calendar, CalendarException, DayHours, Project, ProjectProperties,
-    Relation, Resource, Task, TaskMode, TimeRange,
+    Assignment, Baseline, BaselineSource, Calendar, CalendarException, DayHours, ExternalDirection,
+    ExternalLink, OtherProject, PercentCompleteType, Project, ProjectProperties, Relation,
+    Resource, Task, TaskMode, TimeRange,
 };
 use crate::reader::depth::{charge_wbs_text, MAX_OUTLINE_DEPTH};
 
-pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
+pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
+    let mut unread = std::mem::take(&mut data.unread);
     // An export can contain several projects: the exported ones plus any
     // they have cross-project relations into. This returns the first
     // exported project (its export flag is set) that has activities. When
     // none has, it is the first exported project, or the first of all if
     // none is flagged. That fallback is the whole rule in MPXJ's
     // single-project `read()`, which can so return a project with no
-    // activities while another in the file has them. Cross-project relations
-    // are dropped (MPXJ only links them on request via `readAll`).
+    // activities while another in the file has them. The others are listed in
+    // `Project::other_projects`, and relations with them in
+    // `Project::external_links`.
     let exported = || data.projects.iter().filter(|p| p.export_flag);
     let with_activities: HashSet<Option<i32>> = data.activities.iter().map(|a| a.proj_id).collect();
     // An activity or project without a project id goes with any, as below.
@@ -48,8 +51,16 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
         .and_then(|id| data.calendars.iter().find(|c| c.clndr_id == id))
         .or_else(|| data.calendars.iter().find(|c| c.is_default));
 
-    let (minutes_per_day, minutes_per_week, days_per_month) =
-        calendar_period_minutes(&data, default_calendar);
+    let periods = calendar_period_minutes(
+        [
+            data.hours_per_day,
+            data.hours_per_week,
+            data.hours_per_month,
+        ],
+        default_calendar,
+    );
+    let (minutes_per_day, minutes_per_week, days_per_month) = periods;
+    let task_calendars = TaskCalendars::new(&data, default_calendar, periods);
 
     let mut properties = ProjectProperties {
         guid: project.guid,
@@ -74,8 +85,21 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
             .critical_drtn_hr_cnt
             .map(|h| (h / (minutes_per_day as f64 / 60.0)).round() as i32)
             .unwrap_or(0),
+        must_finish_by: project.plan_end_date,
+        progress_mode: project.progress_mode,
         ..ProjectProperties::default()
     };
+
+    // The project's current baseline, if the file has it. Without one the
+    // planned dates stand in, as P6 does when a project has no baseline.
+    let baseline = project.baseline_id.and_then(|id| {
+        let found = data.baselines.iter().find(|b| b.object_id == Some(id));
+        found.map(|b| BaselineValues::new(b, &task_calendars))
+    });
+    if data.baselines.len() > usize::from(baseline.is_some()) {
+        let others = data.baselines.len() - usize::from(baseline.is_some());
+        unread.add("other baselines", others);
+    }
 
     // ---- WBS hierarchy -------------------------------------------------
     // The project's WBS code separator in full, as MPXJ uses it (P6 allows
@@ -146,8 +170,12 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
     // MPXJ forces `critical` to false here (it has no per-task longest
     // path data in its generic model at read time); this port instead uses
     // P6's own driving-path flag, which is what the P6 UI highlights.
-    let longest_path = project.critical_path_type_is_longest_path;
-    let critical_limit_hours = project.critical_drtn_hr_cnt.unwrap_or(0.0);
+    let context = ActivityContext {
+        longest_path: project.critical_path_type_is_longest_path,
+        critical_limit_hours: project.critical_drtn_hr_cnt.unwrap_or(0.0),
+        calendars: &task_calendars,
+        baseline: baseline.as_ref(),
+    };
 
     // Depth-first walk: emit WBS summary tasks and their activities in
     // outline order, assigning sequential IDs and outline levels exactly
@@ -227,8 +255,7 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
                 Some(uid),
                 level + 1,
                 &path,
-                longest_path,
-                critical_limit_hours,
+                &context,
             ));
         }
 
@@ -246,15 +273,7 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
     // mirroring MPXJ's `m_project.addTask()` fallback.
     for a in &orphan_activities {
         let auid = activity_uid[&a.task_id];
-        tasks.push(new_activity_task(
-            a,
-            auid,
-            None,
-            1,
-            "",
-            longest_path,
-            critical_limit_hours,
-        ));
+        tasks.push(new_activity_task(a, auid, None, 1, "", &context));
     }
 
     // Sequential IDs in outline order, 0-based to match the MPP14 reader's
@@ -283,13 +302,24 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
 
     // ---- Relations -----------------------------------------------------
     let mut synthetic_relation_id = 1;
+    let mut external_links = ExternalLinks::new(&data, proj_id);
     for r in &data.relations {
         let pred = activity_uid.get(&r.pred_task_id).copied();
         let succ = activity_uid.get(&r.task_id).copied();
-        let (Some(pred), Some(succ)) = (pred, succ) else {
-            // One end is in another project in the file (or missing):
-            // treated as an external relation and dropped, see above.
-            continue;
+        let (pred, succ) = match (pred, succ) {
+            (Some(pred), Some(succ)) => (pred, succ),
+            // Between two other projects.
+            (None, None) => continue,
+            // One end is in another project, which MPXJ calls an external
+            // relation (`ExternalRelation`).
+            (Some(task), None) => {
+                external_links.add(&mut unread, r, task, ExternalDirection::Successor);
+                continue;
+            }
+            (None, Some(task)) => {
+                external_links.add(&mut unread, r, task, ExternalDirection::Predecessor);
+                continue;
+            }
         };
         let unique_id = r.task_pred_id.unwrap_or_else(|| {
             let id = synthetic_relation_id;
@@ -377,6 +407,9 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
                 || task.baseline.finish.is_some()
                 || task.baseline.duration.is_some()
             {
+                if baseline.is_some() {
+                    continue; // has the baseline's own cost
+                }
                 task.baseline.cost = Some(target);
             }
         }
@@ -414,16 +447,280 @@ pub(crate) fn build_project(data: P6Data) -> MppResult<Project> {
         properties.finish_date = tasks.iter().filter_map(|t| t.finish).max();
     }
 
+    let has_baseline = |t: &Task| t.baseline.start.is_some() || t.baseline.finish.is_some();
+    if tasks.iter().any(has_baseline) {
+        properties.baseline_source = Some(if baseline.is_some() {
+            BaselineSource::BaselineProject
+        } else {
+            BaselineSource::PlannedDates
+        });
+    }
+
     Ok(Project {
         properties,
         calendars,
         tasks,
         resources,
         assignments,
-        other_projects: Vec::new(),
-        external_links: Vec::new(),
-        unread: Vec::new(),
+        other_projects: other_projects(&data, project),
+        external_links: external_links.links,
+        unread: unread.into_list(),
     })
+}
+
+/// The projects in the file other than `opened`, with their names and how
+/// many of their activities are in the file.
+fn other_projects(data: &P6Data, opened: &P6Project) -> Vec<OtherProject> {
+    if data.projects.len() < 2 {
+        return Vec::new();
+    }
+    let mut activities: HashMap<Option<i32>, usize> = HashMap::new();
+    for a in &data.activities {
+        *activities.entry(a.proj_id).or_default() += 1;
+    }
+    // XER keeps a project's name on its root WBS, the one whose parent is
+    // not in the project.
+    let wbs: HashSet<(Option<i32>, i32)> = data.wbs.iter().map(|w| (w.proj_id, w.wbs_id)).collect();
+    let mut root_names: HashMap<Option<i32>, &str> = HashMap::new();
+    for w in &data.wbs {
+        let is_root = w
+            .parent_wbs_id
+            .is_none_or(|p| !wbs.contains(&(w.proj_id, p)));
+        if let (true, Some(name)) = (is_root, w.name.as_deref()) {
+            root_names.entry(w.proj_id).or_insert(name);
+        }
+    }
+    data.projects
+        .iter()
+        .filter(|p| !std::ptr::eq(*p, opened))
+        .map(|p| OtherProject {
+            id: p.short_name.clone(),
+            name: p
+                .name
+                .clone()
+                .or_else(|| root_names.get(&p.proj_id).map(|n| n.to_string())),
+            activities: activities.get(&p.proj_id).copied().unwrap_or(0),
+        })
+        .collect()
+}
+
+/// Collects the relations that have one end in another project.
+struct ExternalLinks<'a> {
+    data: &'a P6Data,
+    proj_id: Option<i32>,
+    /// Every activity in the file by ID, built on the first link.
+    activities: Option<HashMap<i32, &'a P6Activity>>,
+    /// Project IDs (short names) by object ID.
+    projects: HashMap<i32, &'a str>,
+    /// Relation IDs seen: a PMXML file can list a relation under both its
+    /// projects.
+    seen: HashSet<i32>,
+    links: Vec<ExternalLink>,
+}
+
+impl<'a> ExternalLinks<'a> {
+    fn new(data: &'a P6Data, proj_id: Option<i32>) -> Self {
+        ExternalLinks {
+            data,
+            proj_id,
+            activities: None,
+            projects: data
+                .projects
+                .iter()
+                .filter_map(|p| Some((p.proj_id?, p.short_name.as_deref()?)))
+                .collect(),
+            seen: HashSet::new(),
+            links: Vec::new(),
+        }
+    }
+
+    /// Add `relation`, whose other end is `direction` to `task`.
+    fn add(
+        &mut self,
+        unread: &mut UnreadCounts,
+        relation: &P6Relation,
+        task: i32,
+        direction: ExternalDirection,
+    ) {
+        if relation
+            .task_pred_id
+            .is_some_and(|id| !self.seen.insert(id))
+        {
+            return;
+        }
+        let (other_id, other_project, names) = match direction {
+            ExternalDirection::Predecessor => (
+                relation.pred_task_id,
+                relation.pred_proj_id,
+                relation.names.as_ref().map(|n| &n.predecessor),
+            ),
+            ExternalDirection::Successor => (
+                relation.task_id,
+                relation.proj_id,
+                relation.names.as_ref().map(|n| &n.successor),
+            ),
+        };
+        let data = self.data;
+        let activity = self
+            .activities
+            .get_or_insert_with(|| data.activities.iter().map(|a| (a.task_id, a)).collect())
+            .get(&other_id)
+            .copied();
+        // The other activity should be in this project and is not there.
+        if activity.is_none() && other_project.is_some() && other_project == self.proj_id {
+            unread.add("links to missing activities", 1);
+            return;
+        }
+        let project_id = activity.and_then(|a| a.proj_id).or(other_project);
+        let project = project_id.and_then(|id| self.projects.get(&id).map(|p| p.to_string()));
+        self.links.push(ExternalLink {
+            task_unique_id: task,
+            direction,
+            other_project: project.or_else(|| names.and_then(|n| n.project.clone())),
+            other_activity: activity
+                .and_then(|a| a.task_code.clone())
+                .or_else(|| names.and_then(|n| n.activity.clone())),
+            link_type: relation_type_from_xer(relation.pred_type.as_deref()),
+            lag: hours(relation.lag_hr_cnt.unwrap_or(0.0)),
+        });
+    }
+}
+
+/// Minutes per day, minutes per week and days per month.
+type Periods = (i32, i32, i32);
+
+/// The calendars activities run on.
+///
+/// P6 turns an activity's hours into days with the hours per period of the
+/// calendar it is assigned to (P6 EPPM help, "Time Periods"), which MPXJ
+/// reads from the same calendar columns.
+struct TaskCalendars<'a> {
+    by_id: HashMap<i32, TaskCalendar<'a>>,
+    default: Option<i32>,
+}
+
+struct TaskCalendar<'a> {
+    hours: CalendarHours<'a>,
+    /// Minutes per day, week and month, if not the project's.
+    periods: Option<[i32; 3]>,
+}
+
+impl<'a> TaskCalendars<'a> {
+    fn new(data: &'a P6Data, default: Option<&P6Calendar>, project: Periods) -> Self {
+        let mut by_id = HashMap::new();
+        for calendar in &data.calendars {
+            by_id.entry(calendar.clndr_id).or_insert_with(|| {
+                let own = calendar_period_minutes([None; 3], Some(calendar));
+                let month = usable(calendar.month_hr_cnt)
+                    .map(|h| (h * 60.0).round() as i32)
+                    .unwrap_or_else(|| own.0.saturating_mul(own.2));
+                TaskCalendar {
+                    hours: CalendarHours::new(calendar),
+                    periods: (own != project).then_some([own.0, own.1, month]),
+                }
+            });
+        }
+        TaskCalendars {
+            by_id,
+            default: default.map(|c| c.clndr_id),
+        }
+    }
+
+    /// An activity's own calendar, or the project's default one.
+    fn get(&self, activity: &P6Activity) -> Option<&TaskCalendar<'a>> {
+        activity
+            .clndr_id
+            .and_then(|id| self.by_id.get(&id))
+            .or_else(|| self.default.and_then(|id| self.by_id.get(&id)))
+    }
+
+    /// Hours a finished activity took: working time from its actual start
+    /// to its actual finish, less any time it was suspended. Ported from
+    /// `TableProjectReader`'s actual duration. `None` if it has not
+    /// finished, or has no calendar with working time.
+    fn hours_taken(&self, activity: &P6Activity) -> Option<f64> {
+        let (start, finish) = (activity.act_start_date?, activity.act_end_date?);
+        let calendar = &self.get(activity)?.hours;
+        if !calendar.week_has_work() {
+            return None;
+        }
+        let total = working_hours_between(calendar, start, finish);
+        // Without a resume date it was suspended until it finished.
+        let suspended = activity.suspend_date.map_or(0.0, |from| {
+            let to = activity.resume_date.unwrap_or(finish).min(finish);
+            working_hours_between(calendar, from.max(start), to)
+        });
+        Some((total - suspended).max(0.0))
+    }
+}
+
+/// An activity's dates, duration and work in a baseline project.
+struct BaselineValues<'a> {
+    /// By Activity ID. `None` for an ID used more than once.
+    by_activity: HashMap<&'a str, Option<Baseline>>,
+}
+
+impl<'a> BaselineValues<'a> {
+    /// Ported from `AbstractBaselineStrategy.populateBaseline` with
+    /// `PrimaveraBaselineStrategy`: activities are matched by Activity ID.
+    ///
+    /// The values are the baseline's current ones, MPXJ's
+    /// `CURRENT_ATTRIBUTES`. MPXJ's default is `PLANNED_ATTRIBUTES`. P6's own
+    /// baseline columns are defined as the current dates: "BL1 Finish: The
+    /// current finish date of the activity in the primary baseline. Set to
+    /// the activity planned finish date while the activity is not started,
+    /// the remaining finish date while the activity is in progress, and the
+    /// actual finish date once the activity is completed" (P6 EPPM help,
+    /// "Dates Columns of the Activity Table"). The two differ only where the
+    /// baseline was taken after work had started.
+    fn new(baseline: &'a P6Baseline, calendars: &TaskCalendars) -> Self {
+        let mut costs: HashMap<i32, f64> = HashMap::new();
+        for a in &baseline.assignments {
+            let cost = sum_options(&[a.act_reg_cost, a.act_ot_cost, a.remain_cost]);
+            *costs.entry(a.task_id).or_default() += cost.unwrap_or(0.0);
+        }
+        let mut by_activity = HashMap::new();
+        for a in &baseline.activities {
+            let Some(code) = a.task_code.as_deref() else {
+                continue;
+            };
+            let (start, finish) = current_dates(a);
+            let values = Baseline {
+                start,
+                finish,
+                duration: durations(a, calendars).at_completion.map(hours),
+                work: sum_options(&[
+                    a.act_work_qty,
+                    a.act_equip_qty,
+                    a.remain_work_qty,
+                    a.remain_equip_qty,
+                ])
+                .map(hours),
+                cost: costs.get(&a.task_id).copied(),
+            };
+            by_activity
+                .entry(code)
+                .and_modify(|v| *v = None)
+                .or_insert(Some(values));
+        }
+        BaselineValues { by_activity }
+    }
+
+    fn get(&self, activity: &P6Activity) -> Baseline {
+        activity
+            .task_code
+            .as_deref()
+            .and_then(|code| self.by_activity.get(code)?.clone())
+            .unwrap_or_default()
+    }
+}
+
+/// What every activity of a project needs to become a task.
+struct ActivityContext<'a> {
+    longest_path: bool,
+    critical_limit_hours: f64,
+    calendars: &'a TaskCalendars<'a>,
+    baseline: Option<&'a BaselineValues<'a>>,
 }
 
 fn new_wbs_task(
@@ -443,21 +740,11 @@ fn new_wbs_task(
     }
 }
 
-fn new_activity_task(
-    a: &P6Activity,
-    unique_id: i32,
-    parent_uid: Option<i32>,
-    level: i32,
-    parent_path: &str,
-    longest_path: bool,
-    critical_limit_hours: f64,
-) -> Task {
-    let completed = a.status_code.as_deref() == Some("TK_Complete");
-
-    // Percent complete: P6's duration % complete. PMXML carries it
-    // directly; for XER it is derived from planned vs remaining duration,
-    // ported from `TableProjectReader.calculateDurationPercentComplete`.
-    let percent_complete = a.duration_pct_complete.unwrap_or_else(|| {
+/// Duration % complete, 0-100. PMXML carries it directly; for XER it is
+/// derived from planned and remaining duration, ported from
+/// `TableProjectReader.calculateDurationPercentComplete`.
+fn duration_percent_complete(a: &P6Activity, completed: bool) -> f64 {
+    a.duration_pct_complete.unwrap_or_else(|| {
         let target = a.target_drtn_hr_cnt.unwrap_or(0.0);
         let remain = a.remain_drtn_hr_cnt.unwrap_or(0.0);
         if target == 0.0 {
@@ -471,21 +758,61 @@ fn new_activity_task(
         } else {
             0.0
         }
-    });
-    // Snap float-division noise (11.000000000000004 -> 11.0) without
-    // losing genuine sub-percent precision.
-    let percent_complete = (percent_complete * 10_000.0).round() / 10_000.0;
+    })
+}
 
-    // Start/finish selection chains, ported from the populateField calls
-    // in TableProjectReader / XmlProjectReader: exported value (PMXML
-    // only), then actual, remaining-early, planned, early.
-    let mut start = a
+/// Units % complete, 0-100. PMXML carries it; for XER it is actual units
+/// over actual and remaining units, ported from
+/// `TableProjectReader.calculateUnitsPercentComplete`. P6's help defines it
+/// the same way ("Actual Units divided by At Completion Units").
+/// An activity without units is at 0% even when it has finished, in MPXJ and
+/// in the PMXML files P6 writes.
+fn units_percent_complete(a: &P6Activity) -> f64 {
+    a.units_pct_complete.unwrap_or_else(|| {
+        let total = |values: [Option<f64>; 2]| sum_options(&values).unwrap_or(0.0);
+        let actual = total([a.act_work_qty, a.act_equip_qty]);
+        let at_completion = actual + total([a.remain_work_qty, a.remain_equip_qty]);
+        if actual == 0.0 || at_completion == 0.0 {
+            0.0
+        } else {
+            actual * 100.0 / at_completion
+        }
+    })
+}
+
+/// The percent complete P6 shows, 0-100: duration, physical or units, as
+/// the activity's percent complete type says. Ported from
+/// `Task.calculateActivityPercentComplete`, where no type means duration.
+/// A PMXML file has the result too, and then that is used.
+fn shown_percent_complete(
+    a: &P6Activity,
+    kind: Option<PercentCompleteType>,
+    completed: bool,
+) -> f64 {
+    a.pct_complete.unwrap_or_else(|| match kind {
+        Some(PercentCompleteType::Physical) => a.phys_complete_pct.unwrap_or(0.0),
+        Some(PercentCompleteType::Units) => units_percent_complete(a),
+        Some(PercentCompleteType::Duration) | None => duration_percent_complete(a, completed),
+    })
+}
+
+/// Snap float-division noise (11.000000000000004 -> 11.0) without losing
+/// genuine sub-percent precision.
+fn snap_percent(percent: f64) -> f64 {
+    (percent * 10_000.0).round() / 10_000.0
+}
+
+/// An activity's start and finish. Selection chains ported from the
+/// populateField calls in TableProjectReader / XmlProjectReader: exported
+/// value (PMXML only), then actual, remaining-early, planned, early.
+fn current_dates(a: &P6Activity) -> (Option<MppDateTime>, Option<MppDateTime>) {
+    let start = a
         .start_date
         .or(a.act_start_date)
         .or(a.restart_date)
         .or(a.target_start_date)
         .or(a.early_start_date);
-    let mut finish = a
+    let finish = a
         .finish_date
         .or(a.act_end_date)
         .or(a.reend_date)
@@ -494,37 +821,60 @@ fn new_activity_task(
 
     // For milestones P6 populates the meaningful end only; mirror it to
     // the other, ported from XmlProjectReader's milestone date fix-up.
-    let milestone = is_milestone(a.task_type.as_deref());
-    if milestone {
-        match a.task_type.as_deref() {
-            Some("TT_Mile") => finish = start,
-            _ => start = finish,
-        }
+    match a.task_type.as_deref() {
+        Some("TT_Mile") => (start, start),
+        Some("TT_FinMile") => (finish, finish),
+        _ => (start, finish),
     }
+}
 
-    // Durations. MPXJ computes actual and at-completion durations by
-    // measuring working time between dates on the task calendar; this
-    // crate has no working-time engine, so both come from the stored hour
-    // counts instead: actual = planned - remaining (never negative),
-    // at-completion = actual + remaining. For unstarted and completed
-    // activities the results agree with MPXJ; for in-progress activities
-    // that are running long they can differ from a calendar measurement.
+/// An activity's actual and at-completion durations in hours.
+struct Durations {
+    actual: Option<f64>,
+    at_completion: Option<f64>,
+}
+
+/// PMXML carries both. XER has neither, and MPXJ measures them as working
+/// time on the activity's calendar. That is done here once an activity has
+/// finished: planned less remaining duration is then always the planned
+/// one, however long the work took. While it is in progress they still come
+/// from the stored hour counts: actual = planned - remaining (never
+/// negative), at completion = actual + remaining. For an activity that is
+/// running long that is less than a measurement gives.
+fn durations(a: &P6Activity, calendars: &TaskCalendars) -> Durations {
     let target = a.target_drtn_hr_cnt;
     let remain = a.remain_drtn_hr_cnt;
-    let actual_duration = a
-        .act_start_date
-        .map(|_| (target.unwrap_or(0.0) - remain.unwrap_or(0.0)).max(0.0));
-    let duration_hours = a.at_completion_drtn_hr_cnt.or_else(|| {
-        sum_options(&[
-            actual_duration,
-            if a.act_end_date.is_some() {
-                None
-            } else {
-                remain
-            },
-        ])
-        .or(target)
+    let finished = a.act_end_date.is_some();
+    let actual = a.act_start_date.map(|_| {
+        a.actual_drtn_hr_cnt
+            .or_else(|| calendars.hours_taken(a))
+            .unwrap_or_else(|| (target.unwrap_or(0.0) - remain.unwrap_or(0.0)).max(0.0))
     });
+    let at_completion = a
+        .at_completion_drtn_hr_cnt
+        .or_else(|| sum_options(&[actual, if finished { None } else { remain }]).or(target));
+    Durations {
+        actual,
+        at_completion,
+    }
+}
+
+fn new_activity_task(
+    a: &P6Activity,
+    unique_id: i32,
+    parent_uid: Option<i32>,
+    level: i32,
+    parent_path: &str,
+    context: &ActivityContext,
+) -> Task {
+    let completed = a.status_code.as_deref() == Some("TK_Complete");
+    let percent_complete_type = percent_complete_type_from_xer(a.complete_pct_type.as_deref());
+    let percent_complete =
+        snap_percent(shown_percent_complete(a, percent_complete_type, completed));
+    let (start, finish) = current_dates(a);
+    let milestone = is_milestone(a.task_type.as_deref());
+    let durations = durations(a, context.calendars);
+    let periods = context.calendars.get(a).and_then(|c| c.periods);
 
     let actual_work = sum_options(&[a.act_work_qty, a.act_equip_qty]);
     let remaining_work = sum_options(&[a.remain_work_qty, a.remain_equip_qty]);
@@ -550,17 +900,17 @@ fn new_activity_task(
     // uses P6's own driving-path flag instead (see build_project).
     let critical = if completed {
         false
-    } else if longest_path {
+    } else if context.longest_path {
         a.driving_path
     } else if a.calculated_float.is_some() {
         // Ported from MPXJ's Task.calculateCritical: an activity that has
         // finished, or is 100% complete by duration, is not critical.
         a.act_end_date.is_none()
-            && percent_complete as i32 != 100
-            && total_slack.is_some_and(|f| f <= critical_limit_hours)
+            && snap_percent(duration_percent_complete(a, completed)) as i32 != 100
+            && total_slack.is_some_and(|f| f <= context.critical_limit_hours)
     } else {
         a.total_float_hr_cnt
-            .map(|f| f <= critical_limit_hours)
+            .map(|f| f <= context.critical_limit_hours)
             .unwrap_or(false)
     };
 
@@ -575,11 +925,16 @@ fn new_activity_task(
         finish,
         actual_start: a.act_start_date,
         actual_finish: a.act_end_date,
-        duration: duration_hours.map(hours),
-        actual_duration: actual_duration.map(hours),
+        duration: durations.at_completion.map(hours),
+        actual_duration: durations.actual.map(hours),
+        remaining_duration: a.remain_drtn_hr_cnt.map(hours),
         work: work.map(hours),
         actual_work: actual_work.map(hours),
         percent_complete,
+        percent_complete_type,
+        physical_percent_complete: a.phys_complete_pct.map(snap_percent),
+        activity_id: a.task_code.clone(),
+        activity_type: activity_type_from_xer(a.task_type.as_deref()),
         early_start: a.early_start_date.or(a.restart_date),
         early_finish: a.early_end_date.or(a.reend_date),
         late_start: a.late_start_date,
@@ -592,14 +947,24 @@ fn new_activity_task(
         milestone,
         constraint_type: constraint_type_from_xer(a.cstr_type.as_deref()),
         constraint_date: a.cstr_date,
+        secondary_constraint_type: a
+            .cstr_type2
+            .as_deref()
+            .map(|t| constraint_type_from_xer(Some(t))),
+        secondary_constraint_date: a.cstr_date2,
+        minutes_per_day: periods.map(|p| p[0]),
+        minutes_per_week: periods.map(|p| p[1]),
+        minutes_per_month: periods.map(|p| p[2]),
         calendar_unique_id: a.clndr_id,
-        // P6's planned ("target") values play the baseline role when no
-        // separate baseline project is attached, matching MPXJ's
+        // The values in the project's baseline, if the file has one. If not,
+        // P6's planned ("target") values play that role, matching MPXJ's
         // PLANNED_ATTRIBUTES baseline strategy. Genuine P6 exports always
         // carry planned dates; the presence gate only matters for sparse
         // synthetic files, where an activity without planned dates should
         // read as "no baseline" rather than inheriting a baseline duration.
-        baseline: if a.target_start_date.is_some() || a.target_end_date.is_some() {
+        baseline: if let Some(baseline) = context.baseline {
+            baseline.get(a)
+        } else if a.target_start_date.is_some() || a.target_end_date.is_some() {
             Baseline {
                 start: a.target_start_date,
                 finish: a.target_end_date,
@@ -1178,14 +1543,19 @@ fn build_calendar(c: &P6Calendar) -> Calendar {
     }
 }
 
+/// A count of hours that can be divided by.
+fn usable(hours: Option<f64>) -> Option<f64> {
+    hours.filter(|h| h.is_finite() && *h > 0.0)
+}
+
 /// Work out minutes-per-day / minutes-per-week / days-per-month, in this
 /// order of preference: global preferences (PMXML), the default calendar's
 /// stored hour counts (XER), a computation from the default calendar's
 /// working week, then MS Project's standard 480/2400/20.
 fn calendar_period_minutes(
-    data: &P6Data,
+    [per_day, per_week, per_month]: [Option<f64>; 3],
     default_calendar: Option<&P6Calendar>,
-) -> (i32, i32, i32) {
+) -> Periods {
     let computed = default_calendar.map(|c| {
         let mut minutes_per_week = 0.0;
         let mut working_days = 0;
@@ -1207,21 +1577,18 @@ fn calendar_period_minutes(
         }
     });
 
-    let minutes_per_day = data
-        .hours_per_day
-        .or(default_calendar.and_then(|c| c.day_hr_cnt))
+    let minutes_per_day = usable(per_day)
+        .or(default_calendar.and_then(|c| usable(c.day_hr_cnt)))
         .map(|h| h * 60.0)
         .or(computed.map(|c| c.0))
         .unwrap_or(480.0);
-    let minutes_per_week = data
-        .hours_per_week
-        .or(default_calendar.and_then(|c| c.week_hr_cnt))
+    let minutes_per_week = usable(per_week)
+        .or(default_calendar.and_then(|c| usable(c.week_hr_cnt)))
         .map(|h| h * 60.0)
         .or(computed.map(|c| c.1))
         .unwrap_or(2400.0);
-    let days_per_month = data
-        .hours_per_month
-        .or(default_calendar.and_then(|c| c.month_hr_cnt))
+    let days_per_month = usable(per_month)
+        .or(default_calendar.and_then(|c| usable(c.month_hr_cnt)))
         .map(|month_hours| {
             let day_hours = minutes_per_day / 60.0;
             if day_hours > 0.0 {

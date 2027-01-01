@@ -28,7 +28,7 @@
 //! - Aliases are under Props key `CUSTOM_FIELDS` in `TBkndTask/Props`.
 
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::rc::Rc;
 
 use super::field_map::{FieldMap, Location};
 use crate::container::fixed_data::FixedData;
@@ -37,8 +37,9 @@ use crate::container::props::Props;
 use crate::container::var2_data::{EntityVars, Var2Data};
 use crate::container::var_meta::VarMeta;
 use crate::container::SliceContainer;
-use crate::error::{MppError, MppResult};
+use crate::error::MppResult;
 use crate::model::{CustomField, CustomFieldValue};
+use crate::reader::depth::TextBudget;
 use crate::util::{
     get_date, get_double, get_duration_time_units, get_guid, get_int, get_short, get_timestamp,
     get_unicode_string, DurationScale, MppDateTime, TimeUnit,
@@ -73,50 +74,8 @@ const TEXT_VALUE_LENGTH: usize = 512;
 /// without a limit; this keeps a cyclic parent chain finite.
 const MAX_CODE_LEVELS: usize = 64;
 
-/// Bytes of custom field text a file may produce for each byte of its own
-/// size, and on top of that whatever its size.
-///
-/// One alias, lookup table value or outline code level is stored once but
-/// repeated by every value that uses it. This keeps the output, and the
-/// memory it takes, in proportion to the file. No file in the MPXJ corpus
-/// has more than 0.01 bytes per byte.
-const TEXT_PER_FILE_BYTE: usize = 16;
-const TEXT_ALLOWANCE: usize = 1024 * 1024;
-
-/// Counts the custom field text read from one file: every alias and every
-/// text or outline code value.
-struct TextBudget {
-    used: Cell<usize>,
-    limit: usize,
-}
-
-impl TextBudget {
-    fn for_file(len: usize) -> TextBudget {
-        TextBudget {
-            used: Cell::new(0),
-            limit: len
-                .saturating_mul(TEXT_PER_FILE_BYTE)
-                .saturating_add(TEXT_ALLOWANCE),
-        }
-    }
-
-    /// Refuse `bytes` more of text if they are over the limit, without
-    /// counting them.
-    fn check(&self, bytes: usize) -> MppResult<usize> {
-        match self.used.get().checked_add(bytes) {
-            Some(total) if total <= self.limit => Ok(total),
-            _ => Err(MppError::OutputTooLarge {
-                context: "custom field text",
-                limit: self.limit,
-            }),
-        }
-    }
-
-    fn charge(&self, bytes: usize) -> MppResult<()> {
-        self.used.set(self.check(bytes)?);
-        Ok(())
-    }
-}
+/// What [`TextBudget`] errors call the text read here.
+const TEXT: &str = "custom field text";
 
 /// `MPPUtility.getShort`, which is unsigned.
 fn get_unsigned_short(data: &[u8], offset: usize) -> i32 {
@@ -212,7 +171,7 @@ pub(super) struct TaskCustomFields<'a> {
     /// Outline Code1-10: name, and where its value reference is.
     outline_codes: Vec<(Named, Location)>,
     values: ValueTable<'a>,
-    budget: TextBudget,
+    budget: Rc<TextBudget>,
     scale: DurationScale,
 }
 
@@ -227,8 +186,8 @@ impl<'a> TaskCustomFields<'a> {
         field_map: &FieldMap,
         application_version: u32,
         scale: DurationScale,
+        budget: Rc<TextBudget>,
     ) -> MppResult<TaskCustomFields<'a>> {
-        let budget = TextBudget::for_file(container.len());
         let task_props = format!("{project_dir}/TBkndTask/Props");
         let aliases = if container.stream_exists(&task_props) {
             container
@@ -325,8 +284,9 @@ impl<'a> TaskCustomFields<'a> {
                 CustomFieldValue::Text(s) | CustomFieldValue::OutlineCode(s) => s.len(),
                 _ => 0,
             };
-            self.budget.charge(text)?;
-            self.budget.charge(alias.as_ref().map_or(0, String::len))?;
+            self.budget.charge(TEXT, text)?;
+            self.budget
+                .charge(TEXT, alias.as_ref().map_or(0, String::len))?;
             out.push(CustomField {
                 field: name.to_string(),
                 alias: alias.clone(),
@@ -550,7 +510,7 @@ fn parse_aliases(data: &[u8], budget: &TextBudget) -> MppResult<Vec<(i32, String
     let mut aliases = Vec::with_capacity(found.len());
     for (legacy_id, alias_offset) in found {
         let alias = get_unicode_string(data, alias_offset);
-        budget.charge(alias.len())?;
+        budget.charge(TEXT, alias.len())?;
         aliases.push((legacy_id, alias));
     }
     Ok(aliases)
@@ -791,7 +751,7 @@ impl<'a> ValueTable<'a> {
             return Ok(None);
         };
         let mut len = text.len();
-        budget.check(len)?;
+        budget.check(TEXT, len)?;
         let mut levels = vec![text];
         let mut next = leaf.parent_unique_id;
         while next != 0 && levels.len() < MAX_CODE_LEVELS {
@@ -802,7 +762,7 @@ impl<'a> ValueTable<'a> {
                 break;
             };
             len += level.len();
-            budget.check(len)?;
+            budget.check(TEXT, len)?;
             levels.push(level);
             if item.parent_unique_id == next {
                 break;
@@ -1015,18 +975,21 @@ mod tests {
     fn text_is_limited_in_proportion_to_the_file() {
         let budget = TextBudget::for_file(1000);
         assert_eq!(budget.limit, 16 * 1000 + 1024 * 1024);
-        budget.charge(budget.limit - 1).unwrap();
-        budget.charge(1).unwrap();
-        budget.charge(0).unwrap();
-        assert_eq!(budget.charge(1).unwrap_err().kind(), "output_too_large");
-        assert!(budget.charge(usize::MAX).is_err());
+        budget.charge(TEXT, budget.limit - 1).unwrap();
+        budget.charge(TEXT, 1).unwrap();
+        budget.charge(TEXT, 0).unwrap();
+        assert_eq!(
+            budget.charge(TEXT, 1).unwrap_err().kind(),
+            "output_too_large"
+        );
+        assert!(budget.charge(TEXT, usize::MAX).is_err());
         assert_eq!(TextBudget::for_file(usize::MAX).limit, usize::MAX);
     }
 
     #[test]
     fn aliases_and_paths_stop_at_the_limit() {
         let limit = |limit| TextBudget {
-            used: Cell::new(0),
+            used: std::cell::Cell::new(0),
             limit,
         };
         let data = alias_block(&[

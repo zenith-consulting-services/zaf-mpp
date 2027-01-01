@@ -30,7 +30,7 @@ calendar-exception-precedence-monthly.mpp	118795	0cba545e6dfef46a
 calendar-exception-precedence-weekly.mpp	72753	6cbe2230ef92233a
 calendar-exception-precedence-yearly.mpp	119378	c6727f459c59e766
 calendar-exception-precedence.mpp	94525	1dc1580612669bdd
-calendar/invalid/invalid-8.4.xer	33443	e0fe1cb2337829c2
+calendar/invalid/invalid-8.4.xer	33435	147d059598ad383b
 calendar/multi-day-exceptions/multi-day-exceptions-project2010-mpp14.mpp	4032	7fdb692fb4a8fc77
 enterprise.xml	94	76010a7843c05bb6
 generated/assignment-assignments/assignment-assignments-project2000-mpp9.mpp	74	1252510e5c6aae0a
@@ -425,7 +425,7 @@ generated/task-outlinecodes/task-outlinecodes-project2010-mpp14.mpp	50328	68c927
 generated/task-outlinecodes/task-outlinecodes-project2013-mpp12.mpp	70	02751c62739ec1b5
 generated/task-outlinecodes/task-outlinecodes-project2013-mpp14.mpp	50425	2375bb01dd6795c0
 generated/task-percentcomplete/percent-complete-8.4.pmxml	28080	78e97b7dd9a7899d
-generated/task-percentcomplete/percent-complete-8.4.xer	30250	9f71b3319955f28b
+generated/task-percentcomplete/percent-complete-8.4.xer	30242	d23fc04e8cc333aa
 generated/task-starts/Xtask-starts-project2000-mpp8.mpp	88	1dea33344e2c35b2
 generated/task-starts/Xtask-starts-project2003-mpp8.mpp	88	1dea33344e2c35b2
 generated/task-starts/task-starts-project2000-mpp9.mpp	74	1252510e5c6aae0a

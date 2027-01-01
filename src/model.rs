@@ -224,7 +224,9 @@ pub struct Task {
     pub actual_work: Option<MppDuration>,
     /// Percent complete as the scheduling application shows it. For a P6
     /// activity that is the percentage its
-    /// [`percent_complete_type`](Task::percent_complete_type) chooses.
+    /// [`percent_complete_type`](Task::percent_complete_type) chooses. By
+    /// units, an activity without actual units is at 0% even when it has
+    /// finished; use `actual_finish` to tell.
     pub percent_complete: f64,
     /// Remaining duration as the file gives it. `None` for P6 WBS rows.
     pub remaining_duration: Option<MppDuration>,
@@ -271,6 +273,10 @@ pub struct Task {
     /// count, and then they are what P6 uses to show this activity's hours
     /// in days, weeks or months. `None` means use the project's. Always
     /// `None` for MPP, which has one setting for the whole file.
+    ///
+    /// P6 can be set to use the same hours for every calendar. A PMXML file
+    /// says so, and these are then `None`. An XER file does not say, so they
+    /// can be set although P6 there shows the project's own.
     pub minutes_per_day: Option<i32>,
     pub minutes_per_week: Option<i32>,
     pub minutes_per_month: Option<i32>,

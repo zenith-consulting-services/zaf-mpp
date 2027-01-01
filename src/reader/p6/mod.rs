@@ -41,6 +41,8 @@ use crate::util::{MppDate, MppDateTime, MppDuration, TimeUnit};
 /// element names into these.
 #[derive(Debug, Default)]
 pub(crate) struct P6Data {
+    /// Size of the file in bytes, which limits the text copied from it.
+    pub file_len: usize,
     pub projects: Vec<P6Project>,
     pub calendars: Vec<P6Calendar>,
     pub wbs: Vec<P6Wbs>,
@@ -72,6 +74,7 @@ pub(crate) struct P6Data {
 #[derive(Debug, Default)]
 pub(crate) struct P6Baseline {
     pub object_id: Option<i32>,
+    pub data_date: Option<MppDateTime>,
     pub activities: Vec<P6Activity>,
     pub assignments: Vec<P6Assignment>,
 }
@@ -298,13 +301,13 @@ pub(crate) struct P6CalendarDay {
     pub ranges: Vec<(u32, u32)>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct P6CalendarException {
     pub date: MppDate,
     pub ranges: Vec<(u32, u32)>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct P6Calendar {
     pub clndr_id: i32,
     pub name: Option<String>,

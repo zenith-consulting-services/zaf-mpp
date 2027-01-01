@@ -20,7 +20,9 @@ use crate::reader::depth::MAX_NESTING_DEPTH;
 
 /// Read and parse an XER file already loaded into memory.
 pub(crate) fn read_xer_bytes(bytes: &[u8]) -> MppResult<Project> {
-    build_project(parse(bytes)?)
+    let mut data = parse(bytes)?;
+    data.file_len = bytes.len();
+    build_project(data)
 }
 
 /// Character decoding. MPXJ defaults to Windows-1252 and lets callers
@@ -705,7 +707,7 @@ mod tests {
         s.push_str("%R\t500\tY\tStandard 5 Day\t\t(0||CalendarData()((0||DaysOfWeek()((0||1()())(0||2()((0||0(s|08:00|f|16:00)())))(0||3()((0||0(s|08:00|f|16:00)())))(0||4()((0||0(s|08:00|f|16:00)())))(0||5()((0||0(s|08:00|f|16:00)())))(0||6()((0||0(s|08:00|f|16:00)())))(0||7()())))(0||Exceptions()((0||0(d|45292)())))))\t8\t40\t172\r\n");
         s.push_str("%T\tPROJECT\r\n");
         s.push_str("%F\tproj_id\tproj_short_name\texport_flag\tlast_recalc_date\tplan_start_date\tscd_end_date\tcritical_drtn_hr_cnt\tcritical_path_type\tclndr_id\tname_sep_char\r\n");
-        s.push_str("%R\t100\tPRJ1\tY\t2023-04-17 08:00\t2023-04-17 08:00\t2023-06-30 16:00\t0\tCT_TotFloat\t500\t.\r\n");
+        s.push_str("%R\t100\tPRJ1\tY\t2023-04-20 08:00\t2023-04-17 08:00\t2023-06-30 16:00\t0\tCT_TotFloat\t500\t.\r\n");
         s.push_str("%T\tPROJWBS\r\n");
         s.push_str("%F\twbs_id\tparent_wbs_id\tproj_id\twbs_name\twbs_short_name\tseq_num\r\n");
         s.push_str("%R\t1000\t\t100\tSample Project\tPRJ1\t1\r\n");
@@ -737,7 +739,7 @@ mod tests {
         // Properties.
         let p = &project.properties;
         assert_eq!(p.title.as_deref(), Some("Sample Project"));
-        assert_eq!(p.status_date.unwrap().to_string(), "2023-04-17T08:00:00");
+        assert_eq!(p.status_date.unwrap().to_string(), "2023-04-20T08:00:00");
         assert_eq!(p.minutes_per_day, 480);
         assert_eq!(p.minutes_per_week, 2400);
         assert_eq!(p.currency_code.as_deref(), Some("USD"));
@@ -766,7 +768,7 @@ mod tests {
         assert_eq!(dig.actual_start.unwrap().to_string(), "2023-04-17T08:00:00");
         // Duration % complete: (40 - 16) * 100 / 40 = 60.
         assert!((dig.percent_complete - 60.0).abs() < 1e-9);
-        // Actual duration 24h, at-completion 40h.
+        // Three days to the data date, and 16h to go.
         assert!((dig.actual_duration.unwrap().value - 24.0).abs() < 1e-9);
         assert!((dig.duration.unwrap().value - 40.0).abs() < 1e-9);
         // Work: 24 actual + 16 remaining.

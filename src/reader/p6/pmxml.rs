@@ -18,6 +18,7 @@ use crate::reader::depth::check_xml;
 /// Read and parse a PMXML file already loaded into memory.
 pub(crate) fn read_pmxml_bytes(bytes: &[u8]) -> MppResult<Project> {
     let mut data = parse(bytes)?;
+    data.file_len = bytes.len();
     calculate_missing_float(&mut data);
     build_project(data)
 }
@@ -135,6 +136,7 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
         parse_project(&mut copy, baseline);
         data.baselines.push(P6Baseline {
             object_id,
+            data_date: copy.projects.first().and_then(|p| p.last_recalc_date),
             activities: copy.activities,
             assignments: copy.assignments,
         });

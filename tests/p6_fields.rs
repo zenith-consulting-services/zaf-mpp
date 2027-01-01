@@ -165,12 +165,58 @@ fn finished_xer_activity_took_its_working_time() {
     // 5 days, 2 of them suspended.
     let suspended = task(&project, "Suspended");
     assert_eq!(hours(suspended.actual_duration), Some(24.0));
-    // In progress: still planned less remaining.
+    // In progress: 6 days to the data date, on the default calendar.
     let unknown = task(&project, "Unknown");
-    assert_eq!(hours(unknown.actual_duration), Some(10.0));
-    assert_eq!(hours(unknown.duration), Some(40.0));
+    assert_eq!(hours(unknown.actual_duration), Some(48.0));
+    assert_eq!(hours(unknown.duration), Some(78.0));
     assert_eq!(hours(unknown.remaining_duration), Some(30.0));
     assert!(task(&project, "Main works").remaining_duration.is_none());
+}
+
+/// Planned at 5 days from 3 April, with 3 to go on 18 April: 11 days so far.
+#[test]
+fn xer_activity_in_progress_has_taken_the_time_to_the_data_date() {
+    let durations = |more: &str, data_date: &str| {
+        let row = format!(
+            "task_id=1|proj_id=1|clndr_id=500|task_name=T|status_code=TK_Active|\
+             target_drtn_hr_cnt=40|remain_drtn_hr_cnt=24|act_start_date=2023-04-03 08:00|{more}"
+        );
+        let calendar = calendar_row(500, 2..=6, "08:00", "16:00") + "|day_hr_cnt=8|week_hr_cnt=40";
+        let project =
+            format!("proj_id=1|proj_short_name=P|clndr_id=500|last_recalc_date={data_date}");
+        let xer = String::from("ERMHDR\t19.12\r\n")
+            + &table("CALENDAR", &[&calendar]).replace('#', "|")
+            + &table("PROJECT", &[&project])
+            + &table("TASK", &[&row]);
+        let project = zaf_mpp::read_xer_bytes(xer.as_bytes()).expect("sample reads");
+        let t = task(&project, "T");
+        assert_eq!(hours(t.remaining_duration), Some(24.0));
+        assert_eq!(t.percent_complete, 40.0);
+        (
+            hours(t.actual_duration).unwrap(),
+            hours(t.duration).unwrap(),
+        )
+    };
+    let now = "2023-04-18 08:00";
+    assert_eq!(durations("act_end_date=", now), (88.0, 112.0));
+    // Suspended for 2 days, and still suspended since the 5th.
+    let resumed = "suspend_date=2023-04-05 08:00|resume_date=2023-04-07 08:00";
+    assert_eq!(durations(resumed, now), (72.0, 96.0));
+    assert_eq!(
+        durations("suspend_date=2023-04-05 08:00", now),
+        (16.0, 40.0)
+    );
+    // To be suspended, or resumed, after the data date.
+    assert_eq!(
+        durations("suspend_date=2023-04-20 08:00", now),
+        (88.0, 112.0)
+    );
+    let later = "suspend_date=2023-04-05 08:00|resume_date=2023-04-25 08:00";
+    assert_eq!(durations(later, now), (16.0, 40.0));
+    // Started after the data date.
+    assert_eq!(durations("act_end_date=", "2023-04-01 08:00"), (0.0, 24.0));
+    // No data date: planned less remaining.
+    assert_eq!(durations("act_end_date=", ""), (16.0, 40.0));
 }
 
 #[test]
@@ -514,4 +560,51 @@ fn odd_values_do_not_panic() {
     for cut in (0..xer.len()).step_by(61) {
         let _ = zaf_mpp::read_xer_bytes(&xer.as_bytes()[..cut]);
     }
+}
+
+/// Text that many rows refer to is copied for each, so a small file could ask
+/// for any amount of memory.
+#[test]
+fn repeated_text_is_limited() {
+    let long = "x".repeat(200_000);
+    let kind = |xer: String| {
+        let result = zaf_mpp::read_xer_bytes(xer.as_bytes());
+        result.map(|_| ()).map_err(|e| e.kind())
+    };
+    let links = |project: &str, activity: &str, count: usize| {
+        let projects = [
+            "proj_id=1|proj_short_name=P|export_flag=Y".to_string(),
+            format!("proj_id=2|proj_short_name={project}|export_flag=N"),
+        ];
+        let tasks = [
+            "task_id=1|proj_id=1|task_code=A".to_string(),
+            format!("task_id=2|proj_id=2|task_code={activity}"),
+        ];
+        let links: Vec<String> = (0..count)
+            .map(|i| format!("task_pred_id={i}|task_id=1|pred_task_id=2"))
+            .collect();
+        let table = |name: &str, rows: &[String]| {
+            table(name, &rows.iter().map(String::as_str).collect::<Vec<_>>())
+        };
+        String::from("ERMHDR\t19.12\r\n")
+            + &table("PROJECT", &projects)
+            + &table("TASK", &tasks)
+            + &table("TASKPRED", &links)
+    };
+    assert_eq!(kind(links("Q", "B", 2000)), Ok(()));
+    assert_eq!(kind(links("Q", &long, 2000)), Err("output_too_large"));
+    assert_eq!(kind(links(&long, "B", 2000)), Err("output_too_large"));
+
+    // Many rows for one project share the name of its root WBS.
+    let projects = |name: &str| {
+        let mut rows = vec!["proj_id=1|proj_short_name=P|export_flag=Y"];
+        rows.resize(2000, "proj_id=2|proj_short_name=Q|export_flag=N");
+        let wbs = format!("wbs_id=9|proj_id=2|wbs_name={name}");
+        String::from("ERMHDR\t19.12\r\n")
+            + &table("PROJECT", &rows)
+            + &table("PROJWBS", &[&wbs])
+            + &table("TASK", &["task_id=1|proj_id=1|task_code=A"])
+    };
+    assert_eq!(kind(projects("Name")), Ok(()));
+    assert_eq!(kind(projects(&long)), Err("output_too_large"));
 }

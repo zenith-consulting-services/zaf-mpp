@@ -25,6 +25,7 @@
 //! are read by `reader::custom_fields`.
 
 use std::collections::{BTreeMap, HashSet};
+use std::rc::Rc;
 
 use super::custom_fields::TaskCustomFields;
 use super::field_map::{
@@ -43,7 +44,7 @@ use crate::model::{
     Project, ProjectProperties, Relation, RelationType, Resource, ResourceType, Task, TaskMode,
     TimeRange, Unread,
 };
-use crate::reader::depth::{charge_wbs_text, MAX_OUTLINE_DEPTH};
+use crate::reader::depth::{charge_wbs_text, TextBudget, MAX_OUTLINE_DEPTH};
 use crate::reader::recurrence::{expand, Recurrence, MAX_RECURRING_DAYS};
 use crate::util::{
     get_date, get_double, get_duration_millis, get_duration_time_units, get_guid, get_int,
@@ -96,6 +97,7 @@ pub fn read(
     let project_props_bytes = container.stream(&format!("{PROJECT_DIR}/Props"))?;
     let project_props = Props::from_vec(project_props_bytes.into_owned());
 
+    let text = Rc::new(TextBudget::for_file(container.len()));
     let mut counts = UnreadCounts::default();
     let mut properties = read_properties(&project_props, application_version);
 
@@ -107,6 +109,7 @@ pub fn read(
         app_version,
         &mut resource_calendar_map,
         &mut counts,
+        &text,
     )?;
 
     let scale = DurationScale::new(
@@ -121,6 +124,7 @@ pub fn read(
         &scale,
         properties.critical_slack_limit_days,
         &mut counts,
+        text,
     )?;
     read_relations(container, &mut tasks, app_version, &scale)?;
     link_hierarchy(&mut tasks);
@@ -249,6 +253,7 @@ fn read_calendars(
     application_version: u32,
     resource_calendar_map: &mut BTreeMap<i32, i32>,
     counts: &mut UnreadCounts,
+    text: &TextBudget,
 ) -> MppResult<Vec<Calendar>> {
     let dir = format!("{PROJECT_DIR}/TBkndCal");
     if !container.storage_exists(&dir) {
@@ -307,7 +312,7 @@ fn read_calendars(
                 let (exceptions, end) = calendar_data
                     .map(parse_calendar_exceptions)
                     .unwrap_or_default();
-                let exceptions = expand(exceptions, &mut recurring_days)?;
+                let exceptions = expand(exceptions, &mut recurring_days, text)?;
                 if let Some(end) = end {
                     counts.work_weeks += count_work_weeks(calendar_data.unwrap_or(&[]), end);
                 }
@@ -1002,8 +1007,12 @@ fn is_zero_length_duplicate(meta: &FixedMeta, data: &FixedData<'_>, index: usize
 }
 
 /// Whether a task's total slack is within the critical limit, in days.
+///
+/// Converting slack from another unit can land a rounding error above the
+/// limit, so less than a millionth of a day over it is within it. Slack is
+/// stored in tenths of a minute, which is far more than that.
 fn within_limit(slack: MppDuration, limit_days: i32, scale: &DurationScale) -> bool {
-    scale.days(slack) <= f64::from(limit_days)
+    scale.days(slack) <= f64::from(limit_days) + 1e-6
 }
 
 fn read_tasks(
@@ -1013,6 +1022,7 @@ fn read_tasks(
     scale: &DurationScale,
     critical_slack_limit_days: i32,
     counts: &mut UnreadCounts,
+    text: Rc<TextBudget>,
 ) -> MppResult<Vec<Task>> {
     let dir = format!("{PROJECT_DIR}/TBkndTask");
     if !container.storage_exists(&dir) {
@@ -1142,6 +1152,7 @@ fn read_tasks(
         &field_map,
         application_version,
         *scale,
+        text,
     )?;
 
     // Smallest record we trust as real, complete task data: enough to
@@ -1422,8 +1433,11 @@ fn read_tasks(
         counts.external_tasks += usize::from(is_set(subproject_task_key));
 
         let remaining_data = pick(data, data2, remaining_block);
+        // -1 is no duration, as in `MPPUtility.getAdjustedDuration`.
         let remaining_duration = (remaining_data.len() >= remaining_off.saturating_add(4))
-            .then(|| scale.duration(get_int(remaining_data, remaining_off), duration_units));
+            .then(|| get_int(remaining_data, remaining_off))
+            .filter(|&raw| raw != -1)
+            .map(|raw| scale.duration(raw, duration_units));
         let physical_percent_complete = vars
             .byte_array(physical_percent_key)
             .filter(|v| v.len() >= 2)
@@ -2168,6 +2182,24 @@ mod tests {
         assert!(!within(1.0, TimeUnit::Months, 5));
         // An elapsed day is 24 hours, so 3 working days.
         assert!(!within(1.0, TimeUnit::ElapsedDays, 2));
+        // Slack of exactly the limit is within it, whatever unit it was
+        // stored in, and a tenth of a minute more is not.
+        for (day, week, month) in [(450, 2250, 20), (444, 2220, 21), (1050, 5250, 19)] {
+            let scale = DurationScale::new(day, week, month);
+            for days in 1..=200 {
+                for units in [
+                    TimeUnit::Minutes,
+                    TimeUnit::Hours,
+                    TimeUnit::Days,
+                    TimeUnit::Weeks,
+                    TimeUnit::Months,
+                ] {
+                    let raw = days * day * 10;
+                    assert!(within_limit(scale.duration(raw, units), days, &scale));
+                    assert!(!within_limit(scale.duration(raw + 1, units), days, &scale));
+                }
+            }
+        }
         // The default limit of 0 is the same in every unit.
         for units in [TimeUnit::Hours, TimeUnit::Weeks, TimeUnit::ElapsedDays] {
             assert!(within(0.0, units, 0));

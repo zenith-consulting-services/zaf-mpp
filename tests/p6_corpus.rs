@@ -104,6 +104,17 @@ fn xer_and_pmxml_agree_on_percent_complete_fixture() {
             pmxml_task.remaining_duration.map(|d| d.value),
             "{name}: remaining duration differs"
         );
+        // P6 writes these in PMXML; for XER they are measured.
+        assert_eq!(
+            xer_task.actual_duration.map(|d| d.value),
+            pmxml_task.actual_duration.map(|d| d.value),
+            "{name}: actual duration differs"
+        );
+        assert_eq!(
+            xer_task.duration.map(|d| d.value),
+            pmxml_task.duration.map(|d| d.value),
+            "{name}: duration differs"
+        );
         assert_eq!(
             xer_task.milestone, pmxml_task.milestone,
             "{name}: milestone flag differs"

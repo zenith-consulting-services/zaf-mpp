@@ -49,7 +49,7 @@ pub enum MppError {
 
     /// Reading the input would produce more output of one kind than the
     /// reader allows: WBS codes (see [`crate::MAX_WBS_TEXT_BYTES`]) or
-    /// custom field text, whose limit depends on the size of the file.
+    /// other repeated text, whose limit depends on the size of the file.
     /// `context` names what was too large.
     #[error("output too large: {context} (limit {limit} bytes)")]
     OutputTooLarge {

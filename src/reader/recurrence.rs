@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 
 use crate::error::{corrupt, MppResult};
 use crate::model::CalendarException;
+use crate::reader::depth::TextBudget;
 use crate::util::{days_in_month, get_byte, get_short, MppDate};
 
 /// Most days that repeating exceptions may fall on in one file, counting
@@ -210,11 +211,17 @@ fn nth_weekday(first: MppDate, nth: i32, weekday: i64) -> MppDate {
 /// repeat never covers a day that an unbroken range covers. The ranges come
 /// first, in file order, then the single days in date order.
 ///
-/// `budget` is what is left of [`MAX_RECURRING_DAYS`] for the file.
+/// `budget` is what is left of [`MAX_RECURRING_DAYS`] for the file. Each day
+/// gets a copy of the exception's name, which is counted in `text`.
 pub(crate) fn expand(
     exceptions: Vec<(CalendarException, Option<Recurrence>)>,
     budget: &mut usize,
+    text: &TextBudget,
 ) -> MppResult<Vec<CalendarException>> {
+    let charge = |exception: &CalendarException| {
+        let name = exception.name.as_ref().map_or(0, String::len);
+        text.charge("calendar exception names", name)
+    };
     let mut ranges = Vec::new();
     let mut repeats = Vec::new();
     for (exception, recurrence) in exceptions {
@@ -229,6 +236,7 @@ pub(crate) fn expand(
                 // As in MPXJ, a repeat that falls on one day counts as a
                 // plain exception.
                 if let [day] = days[..] {
+                    charge(&exception)?;
                     ranges.push(CalendarException {
                         from_date: Some(day),
                         to_date: Some(day),
@@ -238,7 +246,11 @@ pub(crate) fn expand(
                     repeats.push((recurrence.strength(), exception, days));
                 }
             }
-            _ => ranges.push(exception),
+            _ => {
+                // Calendars can share one record, so these count too.
+                charge(&exception)?;
+                ranges.push(exception);
+            }
         }
     }
     if repeats.is_empty() {
@@ -262,11 +274,16 @@ pub(crate) fn expand(
             }
         }
     }
-    ranges.extend(by_day.into_iter().map(|(day, index)| CalendarException {
-        from_date: Some(day),
-        to_date: Some(day),
-        ..repeats[index].1.clone()
-    }));
+    ranges.reserve(by_day.len());
+    for (day, index) in by_day {
+        let exception = &repeats[index].1;
+        charge(exception)?;
+        ranges.push(CalendarException {
+            from_date: Some(day),
+            to_date: Some(day),
+            ..exception.clone()
+        });
+    }
     Ok(ranges)
 }
 
@@ -461,6 +478,7 @@ mod tests {
                 (exception("2025-1-15", "2025-1-20", "range"), None),
             ],
             &mut budget,
+            &TextBudget::for_file(0),
         )
         .unwrap();
         let found: Vec<_> = result
@@ -485,7 +503,35 @@ mod tests {
     fn too_many_days_is_an_error() {
         let daily = Recurrence::Daily { every: 2 };
         let repeat = || vec![(exception("2000-1-1", "2000-1-9", "d"), Some(daily))];
-        assert_eq!(expand(repeat(), &mut 5).unwrap().len(), 5);
-        assert_eq!(expand(repeat(), &mut 4).unwrap_err().kind(), "corrupt");
+        let text = TextBudget::for_file(0);
+        assert_eq!(expand(repeat(), &mut 5, &text).unwrap().len(), 5);
+        assert_eq!(
+            expand(repeat(), &mut 4, &text).unwrap_err().kind(),
+            "corrupt"
+        );
+    }
+
+    /// One long name on many days would otherwise take far more memory than
+    /// the file.
+    #[test]
+    fn names_on_repeating_days_are_limited() {
+        let daily = || {
+            let long = exception("2020-01-01", "2029-12-31", &"n".repeat(100_000));
+            vec![(long, Some(Recurrence::Daily { every: 2 }))]
+        };
+        let error = expand(daily(), &mut 1_000_000, &TextBudget::for_file(100_000)).unwrap_err();
+        assert_eq!(error.kind(), "output_too_large");
+        // A name of 30 letters is no trouble.
+        let short = exception("2020-01-01", "2029-12-31", &"n".repeat(30));
+        let short = vec![(short, Some(Recurrence::Daily { every: 2 }))];
+        let days = expand(short, &mut 1_000_000, &TextBudget::for_file(0)).unwrap();
+        assert_eq!(days.len(), 1827);
+        // Plain exceptions count as well.
+        let plain = vec![(
+            exception("2020-01-01", "2020-01-02", &"n".repeat(2_000_000)),
+            None,
+        )];
+        let error = expand(plain, &mut 1, &TextBudget::for_file(0)).unwrap_err();
+        assert_eq!(error.kind(), "output_too_large");
     }
 }

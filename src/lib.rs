@@ -16,6 +16,7 @@ pub mod error;
 pub mod ffi;
 pub mod frb_api;
 mod id_map;
+mod json;
 mod lookup;
 pub mod model;
 mod reader;

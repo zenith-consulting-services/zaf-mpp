@@ -31,9 +31,38 @@ impl fmt::Display for MppDate {
     }
 }
 
+impl MppDate {
+    /// Write the date into `text` as [`fmt::Display`] does. `false` if it
+    /// does not fit, because a part of it is out of the usual range.
+    fn write_to(&self, text: &mut [u8; 10]) -> bool {
+        let Ok(year @ 0..=9999) = u32::try_from(self.year) else {
+            return false;
+        };
+        *text = *b"0000-00-00";
+        write_two_digits(&mut text[0..2], year / 100);
+        write_two_digits(&mut text[2..4], year % 100);
+        write_two_digits(&mut text[5..7], self.month.into())
+            && write_two_digits(&mut text[8..10], self.day.into())
+    }
+}
+
+/// Write `value` as two digits, if it has no more than that.
+fn write_two_digits(text: &mut [u8], value: u32) -> bool {
+    if value > 99 {
+        return false;
+    }
+    text[0] = b'0' + (value / 10) as u8;
+    text[1] = b'0' + (value % 10) as u8;
+    true
+}
+
 impl serde::Serialize for MppDate {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
+        let mut text = [0; 10];
+        match (self.write_to(&mut text), std::str::from_utf8(&text)) {
+            (true, Ok(text)) => serializer.serialize_str(text),
+            _ => serializer.collect_str(self),
+        }
     }
 }
 
@@ -204,9 +233,27 @@ impl fmt::Display for MppDateTime {
     }
 }
 
+impl MppDateTime {
+    /// As [`MppDate::write_to`].
+    fn write_to(&self, text: &mut [u8; 19]) -> bool {
+        *text = *b"0000-00-00T00:00:00";
+        let Some(date) = text.first_chunk_mut() else {
+            return false;
+        };
+        self.date.write_to(date)
+            && write_two_digits(&mut text[11..13], self.hour())
+            && write_two_digits(&mut text[14..16], self.minute())
+            && write_two_digits(&mut text[17..19], self.second())
+    }
+}
+
 impl serde::Serialize for MppDateTime {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
+        let mut text = [0; 19];
+        match (self.write_to(&mut text), std::str::from_utf8(&text)) {
+            (true, Ok(text)) => serializer.serialize_str(text),
+            _ => serializer.collect_str(self),
+        }
     }
 }
 

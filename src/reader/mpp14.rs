@@ -45,8 +45,8 @@ use crate::model::{
 use crate::reader::depth::{charge_wbs_text, MAX_OUTLINE_DEPTH};
 use crate::reader::recurrence::{expand, Recurrence, MAX_RECURRING_DAYS};
 use crate::util::{
-    duration_from_raw, get_date, get_double, get_duration_millis, get_duration_time_units,
-    get_guid, get_int, get_short, get_time_seconds, get_timestamp, get_unicode_string, MppDuration,
+    get_date, get_double, get_duration_millis, get_duration_time_units, get_guid, get_int,
+    get_short, get_time_seconds, get_timestamp, get_unicode_string, DurationScale, MppDuration,
     TimeUnit,
 };
 
@@ -106,13 +106,19 @@ pub fn read(
         &mut resource_calendar_map,
     )?;
 
+    let scale = DurationScale::new(
+        properties.minutes_per_day,
+        properties.minutes_per_week,
+        properties.days_per_month,
+    );
     let mut tasks = read_tasks(
         container,
         &project_props,
         app_version,
+        &scale,
         properties.critical_slack_limit_days,
     )?;
-    read_relations(container, &mut tasks, app_version)?;
+    read_relations(container, &mut tasks, app_version, &scale)?;
     link_hierarchy(&mut tasks);
     generate_auto_wbs(&mut tasks)?;
 
@@ -880,10 +886,16 @@ fn is_zero_length_duplicate(meta: &FixedMeta, data: &FixedData<'_>, index: usize
     }
 }
 
+/// Whether a task's total slack is within the critical limit, in days.
+fn within_limit(slack: MppDuration, limit_days: i32, scale: &DurationScale) -> bool {
+    scale.days(slack) <= f64::from(limit_days)
+}
+
 fn read_tasks(
     container: &mut SliceContainer<'_>,
     project_props: &Props,
     application_version: u32,
+    scale: &DurationScale,
     critical_slack_limit_days: i32,
 ) -> MppResult<Vec<Task>> {
     let dir = format!("{PROJECT_DIR}/TBkndTask");
@@ -994,8 +1006,13 @@ fn read_tasks(
     let fixed2_data = FixedData::parse_with_meta(&fixed2_meta, &fixed2_data_bytes, 0);
 
     let bit_flags = task_bit_flags(application_version);
-    let custom_fields =
-        TaskCustomFields::new(container, PROJECT_DIR, &field_map, application_version)?;
+    let custom_fields = TaskCustomFields::new(
+        container,
+        PROJECT_DIR,
+        &field_map,
+        application_version,
+        *scale,
+    )?;
 
     // Smallest record we trust as real, complete task data: enough to
     // cover every field this reader looks up in fixed block 0. Real
@@ -1101,12 +1118,12 @@ fn read_tasks(
 
         let duration_units_raw = get_short(pick(data, data2, dur_units_block), dur_units_off);
         let duration_units = get_duration_time_units(duration_units_raw, TimeUnit::Days);
-        let scheduled_duration = duration_from_raw(
-            get_int(pick(data, data2, sched_dur_block), sched_dur_off) as f64,
+        let scheduled_duration = scale.duration(
+            get_int(pick(data, data2, sched_dur_block), sched_dur_off),
             duration_units,
         );
-        let actual_duration = duration_from_raw(
-            get_int(pick(data, data2, actual_dur_block), actual_dur_off) as f64,
+        let actual_duration = scale.duration(
+            get_int(pick(data, data2, actual_dur_block), actual_dur_off),
             duration_units,
         );
 
@@ -1118,7 +1135,7 @@ fn read_tasks(
         let block1_start = get_timestamp(pick(data, data2, start_block), start_off);
         let block1_finish = get_timestamp(pick(data, data2, finish_block), finish_off);
         let manual_duration_raw = get_int(pick(data, data2, manual_dur_block), manual_dur_off);
-        let manual_duration = duration_from_raw(manual_duration_raw as f64, duration_units);
+        let manual_duration = scale.duration(manual_duration_raw, duration_units);
 
         let start = if block1_start.is_none()
             || (scheduled_start.is_some() && task_mode == TaskMode::AutoScheduled)
@@ -1166,10 +1183,10 @@ fn read_tasks(
                 .or_else(|| vars.timestamp(baseline_estimated_finish_key)),
             duration: vars
                 .byte_array(baseline_duration_key)
-                .map(|v| duration_from_raw(get_int(v, 0) as f64, TimeUnit::Days))
+                .map(|v| scale.duration(get_int(v, 0), TimeUnit::Days))
                 .or_else(|| {
                     vars.byte_array(baseline_estimated_duration_key)
-                        .map(|v| duration_from_raw(get_int(v, 0) as f64, TimeUnit::Days))
+                        .map(|v| scale.duration(get_int(v, 0), TimeUnit::Days))
                 }),
             work: work_hours(vars.double(baseline_work_key)),
             cost: hundredths(vars.double(baseline_cost_key)),
@@ -1187,10 +1204,10 @@ fn read_tasks(
                     .or_else(|| vars.timestamp(est_finish_t)),
                 duration: vars
                     .byte_array(duration_t)
-                    .map(|v| duration_from_raw(get_int(v, 0) as f64, TimeUnit::Days))
+                    .map(|v| scale.duration(get_int(v, 0), TimeUnit::Days))
                     .or_else(|| {
                         vars.byte_array(est_duration_t)
-                            .map(|v| duration_from_raw(get_int(v, 0) as f64, TimeUnit::Days))
+                            .map(|v| scale.duration(get_int(v, 0), TimeUnit::Days))
                     }),
                 work: work_hours(vars.double(work_t)),
                 cost: hundredths(vars.double(cost_t)),
@@ -1219,16 +1236,16 @@ fn read_tasks(
         let late_start = get_timestamp(pick(data, data2, late_start_block), late_start_off);
         let early_start = get_timestamp(pick(data, data2, early_start_block), early_start_off);
         let late_finish = get_timestamp(pick(data, data2, late_finish_block), late_finish_off);
-        let free_slack = Some(duration_from_raw(
-            get_int(pick(data, data2, free_slack_block), free_slack_off) as f64,
+        let free_slack = Some(scale.duration(
+            get_int(pick(data, data2, free_slack_block), free_slack_off),
             duration_units,
         ));
-        let start_slack = Some(duration_from_raw(
-            get_int(pick(data, data2, start_slack_block), start_slack_off) as f64,
+        let start_slack = Some(scale.duration(
+            get_int(pick(data, data2, start_slack_block), start_slack_off),
             duration_units,
         ));
-        let finish_slack = Some(duration_from_raw(
-            get_int(pick(data, data2, finish_slack_block), finish_slack_off) as f64,
+        let finish_slack = Some(scale.duration(
+            get_int(pick(data, data2, finish_slack_block), finish_slack_off),
             duration_units,
         ));
 
@@ -1252,9 +1269,10 @@ fn read_tasks(
         };
 
         // Ported from `Task.calculateCritical`, dropping the "no text
-        // override" clause (`Show*Text` fields are out of scope).
+        // override" clause (`Show*Text` fields are out of scope). The limit
+        // is in days and the slack in the task's own units.
         let critical = actual_finish.is_none()
-            && total_slack.is_some_and(|s| s.value <= critical_slack_limit_days as f64)
+            && total_slack.is_some_and(|s| within_limit(s, critical_slack_limit_days, scale))
             && (percent_complete as i64) != 100
             && task_mode == TaskMode::AutoScheduled;
 
@@ -1473,6 +1491,7 @@ fn read_relations(
     container: &mut SliceContainer<'_>,
     tasks: &mut [Task],
     application_version: u32,
+    scale: &DurationScale,
 ) -> MppResult<()> {
     let dir = format!("{PROJECT_DIR}/TBkndCons");
     if !container.storage_exists(&dir) {
@@ -1534,7 +1553,7 @@ fn read_relations(
 
         let relation_type = RelationType::from_mpp(get_short(data, 12));
         let units = get_duration_time_units(get_short(data, duration_units_offset), TimeUnit::Days);
-        let lag = duration_from_raw(get_int(data, duration_offset) as f64, units);
+        let lag = scale.duration(get_int(data, duration_offset), units);
 
         pending.push((
             successor_idx,
@@ -1974,6 +1993,29 @@ mod tests {
             .map(|&o| slot(0, o))
             .collect();
         assert_eq!(resolve(&floor, &floor, 20, 6), 3);
+    }
+
+    #[test]
+    fn critical_limit_is_in_days_whatever_the_slack_is_in() {
+        let scale = DurationScale::new(480, 2400, 20);
+        let within =
+            |value, units, limit| within_limit(MppDuration { value, units }, limit, &scale);
+        // 16 hours and 960 minutes are 2 days.
+        assert!(within(16.0, TimeUnit::Hours, 2));
+        assert!(!within(17.0, TimeUnit::Hours, 2));
+        assert!(within(960.0, TimeUnit::Minutes, 2));
+        // A week is 5 days, a month 20.
+        assert!(!within(1.0, TimeUnit::Weeks, 2));
+        assert!(within(1.0, TimeUnit::Weeks, 5));
+        assert!(!within(1.0, TimeUnit::Months, 5));
+        // An elapsed day is 24 hours, so 3 working days.
+        assert!(!within(1.0, TimeUnit::ElapsedDays, 2));
+        // The default limit of 0 is the same in every unit.
+        for units in [TimeUnit::Hours, TimeUnit::Weeks, TimeUnit::ElapsedDays] {
+            assert!(within(0.0, units, 0));
+            assert!(within(-1.0, units, 0));
+            assert!(!within(0.5, units, 0));
+        }
     }
 
     #[test]

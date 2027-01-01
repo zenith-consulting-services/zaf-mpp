@@ -244,7 +244,7 @@ generated/resource-type/resource-type-project2013-mspdi.xml	94	76010a7843c05bb6
 generated/resource-type/resource-type-project2016-mpp12.mpp	70	02751c62739ec1b5
 generated/resource-type/resource-type-project2016-mpp14.mpp	17936	d614cb429942d432
 generated/resource-type/resource-type-project2016-mspdi.xml	94	76010a7843c05bb6
-generated/task-baselines/sf259.mpp	261513	2f42aadbd6d53ac4
+generated/task-baselines/sf259.mpp	261931	89683af905878866
 generated/task-baselines/task-baselines-project2000-mpp9.mpp	74	1252510e5c6aae0a
 generated/task-baselines/task-baselines-project2002-mpp9.mpp	74	1252510e5c6aae0a
 generated/task-baselines/task-baselines-project2002-mspdi.xml	94	76010a7843c05bb6
@@ -574,7 +574,7 @@ mpp14autofilter.mpp	5777	aaea9c30ef7debb8
 mpp14availability.mpp	5305	cad207c13b426eb6
 mpp14barstyle.mpp	17866	d7601cf5416eeeac
 mpp14baseline.mpp	33570	096a745ee9b40cdd
-mpp14baselines.mpp	7514	e2859a5b4c522f09
+mpp14baselines.mpp	7487	1785bb8f42ccd800
 mpp14calendar.mpp	8487	db6c60a1b186fa37
 mpp14columns.mpp	6227	a77fb755cc19b8d1
 mpp14costratetable.mpp	6277	aaf35e642d4d8668
@@ -588,7 +588,7 @@ mpp14gantt.mpp	7509	a45075341a4dec3c
 mpp14graphind.mpp	40367	e11655c41d10e3bb
 mpp14group.mpp	3368	c7b1ca6a4222bd79
 mpp14header.mpp	3947	4a83cd4a44169578
-mpp14nulltasks.mpp	12587	50a903a62e8e3b55
+mpp14nulltasks.mpp	12581	ff0ac95ac3f657ed
 mpp14recurring.mpp	55336	63749da04b433ebb
 mpp14relations.mpp	13592	5d1f29e2b5933bcb
 mpp14resource.mpp	14963	4111d83f62d34f82
@@ -596,7 +596,7 @@ mpp14splittask.mpp	7270	dd7749579e53bd9c
 mpp14subproject.mpp	8752	dec862364e3695f8
 mpp14task-from2013.mpp	16453	c0825db1cce484fe
 mpp14task.mpp	16457	3f949474942f3333
-mpp14timephased.mpp	126165	5a655d800007ceb0
+mpp14timephased.mpp	127108	c029152dfd87fb5b
 mpp14timephased2.mpp	29989	fa88430e51da316a
 mpp14timephasedsegments.mpp	48804	2e70220697791ce3
 mpp14timephasedsegmentsmanual.mpp	50875	f738f899dbf29229

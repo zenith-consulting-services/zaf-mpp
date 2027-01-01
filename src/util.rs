@@ -569,11 +569,67 @@ fn tenths_of_minute_per_unit(units: TimeUnit) -> f64 {
 }
 
 /// Ported from `MPPUtility.getDuration(double, TimeUnit)`. `raw` is stored
-/// in tenths of a minute; this rescales it into the given unit.
+/// in tenths of a minute; this rescales it into the given unit, with an 8
+/// hour day, 40 hour week and 20 day month.
 pub fn duration_from_raw(raw: f64, units: TimeUnit) -> MppDuration {
     MppDuration {
         value: raw / tenths_of_minute_per_unit(units),
         units,
+    }
+}
+
+/// How long a working day, week and month are in a project, for turning a
+/// stored duration into the unit it is shown in.
+///
+/// Ported from `MPPUtility.getAdjustedDuration`: durations are stored in
+/// tenths of a minute of working time, so what "1 day" is depends on the
+/// project. A count the file does not have falls back to the standard one
+/// (MPXJ then makes the duration 0).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DurationScale {
+    minutes_per_day: f64,
+    minutes_per_week: f64,
+    days_per_month: f64,
+}
+
+impl DurationScale {
+    pub(crate) fn new(minutes_per_day: i32, minutes_per_week: i32, days_per_month: i32) -> Self {
+        let or_standard = |value: i32, standard: f64| {
+            if value > 0 {
+                f64::from(value)
+            } else {
+                standard
+            }
+        };
+        DurationScale {
+            minutes_per_day: or_standard(minutes_per_day, STANDARD_MINUTES_PER_DAY),
+            minutes_per_week: or_standard(minutes_per_week, STANDARD_MINUTES_PER_WEEK),
+            days_per_month: or_standard(days_per_month, STANDARD_DAYS_PER_MONTH),
+        }
+    }
+
+    /// A stored duration in `units`.
+    pub(crate) fn duration(&self, raw: i32, units: TimeUnit) -> MppDuration {
+        let raw = f64::from(raw);
+        let value = match units {
+            TimeUnit::Days => raw / (self.minutes_per_day * 10.0),
+            TimeUnit::Weeks => raw / (self.minutes_per_week * 10.0),
+            TimeUnit::Months => raw / (self.minutes_per_day * self.days_per_month * 10.0),
+            _ => return duration_from_raw(raw, units),
+        };
+        MppDuration { value, units }
+    }
+
+    /// `duration` in working days.
+    pub(crate) fn days(&self, duration: MppDuration) -> f64 {
+        duration
+            .to_unit(
+                TimeUnit::Days,
+                self.minutes_per_day,
+                self.minutes_per_week,
+                self.days_per_month,
+            )
+            .value
     }
 }
 
@@ -918,6 +974,30 @@ mod tests {
         }
         let d = duration_from_raw(50.0, TimeUnit::ElapsedPercent);
         assert_eq!(d.value, 50.0);
+    }
+
+    #[test]
+    fn duration_scale_uses_the_projects_day_week_and_month() {
+        // A 10 hour day, 50 hour week and 22 day month.
+        let scale = DurationScale::new(600, 3000, 22);
+        assert_eq!(scale.duration(6000, TimeUnit::Days).value, 1.0);
+        assert_eq!(scale.duration(30_000, TimeUnit::Weeks).value, 1.0);
+        assert_eq!(scale.duration(132_000, TimeUnit::Months).value, 1.0);
+        // Fixed units do not change.
+        assert_eq!(scale.duration(6000, TimeUnit::Hours).value, 10.0);
+        assert_eq!(scale.duration(14_400, TimeUnit::ElapsedDays).value, 1.0);
+        // Counts that are missing fall back to the standard ones.
+        let standard = DurationScale::new(0, 0, -1);
+        for units in [TimeUnit::Days, TimeUnit::Weeks, TimeUnit::Months] {
+            assert_eq!(
+                standard.duration(96_000, units),
+                duration_from_raw(96_000.0, units)
+            );
+        }
+        let days = |value, units| scale.days(MppDuration { value, units });
+        assert_eq!(days(5.0, TimeUnit::Hours), 0.5);
+        assert_eq!(days(1.0, TimeUnit::Weeks), 5.0);
+        assert_eq!(days(1.0, TimeUnit::ElapsedDays), 2.4);
     }
 
     #[test]

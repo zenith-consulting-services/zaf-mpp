@@ -340,3 +340,32 @@ fn empty_and_tiny_inputs_return_typed_errors_not_panics() {
     assert!(zaf_mpp::read_mpp_bytes(&[0u8; 4]).is_err());
     assert!(zaf_mpp::read_mpp_bytes(&[0xFFu8; 512]).is_err());
 }
+
+/// A day is as long as the project says. These two projects have 450 minute
+/// days: read as 480 minute ones, whole days came out as 9.375 or 0.9375.
+/// The baseline durations are those of `MppBaselineTest.testBaseline`
+/// (src/test/java/org/mpxj/junit/MppBaselineTest.java).
+#[test]
+fn mpp14_durations_use_the_projects_own_day() {
+    let days = |duration: Option<zaf_mpp::util::MppDuration>| {
+        let duration = duration.expect("duration");
+        assert_eq!(duration.units, zaf_mpp::util::TimeUnit::Days);
+        duration.value
+    };
+    let Some(path) = corpus_file("mpp14baselines.mpp") else {
+        return;
+    };
+    let project = zaf_mpp::read_mpp(&path).expect("parse mpp14baselines.mpp");
+    assert_eq!(project.properties.minutes_per_day, 450);
+    let task = &project.tasks[1];
+    assert_eq!(days(task.duration), 1.0);
+    for (i, baseline) in task.baselines.iter().enumerate() {
+        assert_eq!(days(baseline.duration), i as f64 + 1.0);
+    }
+
+    let Some(path) = corpus_file("mpp14nulltasks.mpp") else {
+        return;
+    };
+    let project = zaf_mpp::read_mpp(&path).expect("parse mpp14nulltasks.mpp");
+    assert_eq!(days(project.tasks[1].duration), 10.0);
+}

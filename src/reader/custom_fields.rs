@@ -40,8 +40,8 @@ use crate::container::SliceContainer;
 use crate::error::{MppError, MppResult};
 use crate::model::{CustomField, CustomFieldValue};
 use crate::util::{
-    duration_from_raw, get_date, get_double, get_duration_time_units, get_guid, get_int, get_short,
-    get_timestamp, get_unicode_string, MppDateTime, TimeUnit,
+    get_date, get_double, get_duration_time_units, get_guid, get_int, get_short, get_timestamp,
+    get_unicode_string, DurationScale, MppDateTime, TimeUnit,
 };
 
 /// Class prefix of a task field ID (`MPPTaskField.TASK_FIELD_BASE`); the
@@ -213,6 +213,7 @@ pub(super) struct TaskCustomFields<'a> {
     outline_codes: Vec<(Named, Location)>,
     values: ValueTable<'a>,
     budget: TextBudget,
+    scale: DurationScale,
 }
 
 impl<'a> TaskCustomFields<'a> {
@@ -225,6 +226,7 @@ impl<'a> TaskCustomFields<'a> {
         project_dir: &str,
         field_map: &FieldMap,
         application_version: u32,
+        scale: DurationScale,
     ) -> MppResult<TaskCustomFields<'a>> {
         let budget = TextBudget::for_file(container.len());
         let task_props = format!("{project_dir}/TBkndTask/Props");
@@ -303,6 +305,7 @@ impl<'a> TaskCustomFields<'a> {
             outline_codes,
             values,
             budget,
+            scale,
         })
     }
 
@@ -374,7 +377,7 @@ impl<'a> TaskCustomFields<'a> {
         let bytes = match spec.location {
             Location::Var { key } => vars.byte_array(key)?,
             Location::Fixed { block, offset } => {
-                return fixed_value(spec, vars, data, data2, block, offset);
+                return fixed_value(spec, vars, data, data2, block, offset, &self.scale);
             }
         };
 
@@ -406,7 +409,7 @@ impl<'a> TaskCustomFields<'a> {
                     text(get_unicode_string(bytes, 0))
                 } else if bytes.len() >= 4 {
                     let units = duration_units(spec.units, vars, data, data2);
-                    duration(get_int(bytes, 0), units)
+                    duration(get_int(bytes, 0), units, &self.scale)
                 } else {
                     None
                 }
@@ -427,6 +430,7 @@ fn fixed_value(
     data2: &[u8],
     block: usize,
     offset: usize,
+    scale: &DurationScale,
 ) -> Option<CustomFieldValue> {
     let bytes = block_of(data, data2, block)?;
     if offset >= bytes.len() {
@@ -437,7 +441,7 @@ fn fixed_value(
         Kind::Date => get_timestamp(bytes, offset).map(CustomFieldValue::Date),
         Kind::Duration => {
             let units = duration_units(spec.units, vars, data, data2);
-            duration(get_int(bytes, offset), units)
+            duration(get_int(bytes, offset), units, scale)
         }
         Kind::Cost => cost(get_double(bytes, offset)),
     }
@@ -474,8 +478,8 @@ fn text(s: String) -> Option<CustomFieldValue> {
 }
 
 /// A raw duration of -1 means no value (`MPPUtility.getAdjustedDuration`).
-fn duration(raw: i32, units: TimeUnit) -> Option<CustomFieldValue> {
-    (raw != -1).then(|| CustomFieldValue::Duration(duration_from_raw(raw as f64, units)))
+fn duration(raw: i32, units: TimeUnit, scale: &DurationScale) -> Option<CustomFieldValue> {
+    (raw != -1).then(|| CustomFieldValue::Duration(scale.duration(raw, units)))
 }
 
 /// Costs are stored in hundredths; below 0.1 of a hundredth reads as no
@@ -1061,7 +1065,10 @@ mod tests {
     #[test]
     fn value_helpers_drop_empty_values() {
         assert_eq!(text(String::new()), None);
-        assert_eq!(duration(-1, TimeUnit::Days), None);
+        assert_eq!(
+            duration(-1, TimeUnit::Days, &DurationScale::new(0, 0, 0)),
+            None
+        );
         assert_eq!(cost(0.05), None);
         assert_eq!(cost(250.0), Some(CustomFieldValue::Cost(2.5)));
     }

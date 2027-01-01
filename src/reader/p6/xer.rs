@@ -256,10 +256,13 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
                 plan_start_date: row.datetime("plan_start_date"),
                 scd_end_date: row.datetime("scd_end_date"),
                 critical_drtn_hr_cnt: row.f64("critical_drtn_hr_cnt"),
-                // "CT_Drivpath" = longest path, "CT_TotFloat" = total float,
-                // ported from CriticalActivityTypeHelper.
-                critical_path_type_is_longest_path: row.str("critical_path_type")
-                    == Some("CT_Drivpath"),
+                // "CT_DrivPath" = longest path, "CT_TotFloat" = total float,
+                // ported from CriticalActivityTypeHelper, which spells the
+                // first one this way. Accepted in any case: no file with
+                // the longest path setting was found to check it against.
+                critical_path_type_is_longest_path: row
+                    .str("critical_path_type")
+                    .is_some_and(|t| t.trim().eq_ignore_ascii_case("CT_DrivPath")),
                 total_float_type: TotalFloatType::default(),
                 lag_calendar: LagCalendar::default(),
                 clndr_id: row.i32("clndr_id"),
@@ -749,6 +752,24 @@ mod tests {
             "2024-01-01"
         );
         assert!(!cal.exceptions[0].working);
+    }
+
+    #[test]
+    fn longest_path_setting_uses_the_driving_path_flag() {
+        // The first activity is on the driving path, the milestone is not.
+        // Each has the float that says the opposite.
+        let sample = sample_xer()
+            .replace("\t0\t0\tY\t24\t", "\t80\t80\tY\t24\t")
+            .replace("\t8\t8\tN\t", "\t-8\t0\tN\t");
+        for code in ["CT_DrivPath", "CT_Drivpath", "CT_DRIVPATH"] {
+            let xer = sample.replace("CT_TotFloat", code);
+            let project = read_xer_bytes(xer.as_bytes()).expect("parse");
+            assert!(project.tasks[2].critical, "{code}");
+            assert!(!project.tasks[3].critical, "{code}");
+        }
+        let by_float = read_xer_bytes(sample.as_bytes()).expect("parse");
+        assert!(!by_float.tasks[2].critical);
+        assert!(by_float.tasks[3].critical);
     }
 
     #[test]

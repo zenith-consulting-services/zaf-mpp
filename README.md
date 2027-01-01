@@ -60,6 +60,9 @@ then empty; an XER file does not say.
 
 What a file has and this crate does not read is counted in `unread`, where
 it can be, for example `{"what": "user field values", "count": 12}`.
+Show a warning for "calendars that could not be read" (XER): those calendars
+lack working times or exceptions, so durations worked out from them can be
+wrong.
 
 P6 usually leaves float out of a PMXML file. It is then calculated from
 the remaining early and late dates in the file, as MPXJ does. Nothing is

@@ -468,6 +468,103 @@ fn what_is_not_read_is_counted() {
     );
 }
 
+/// A project with one calendar, made from `data` with `#` for `|`, and one
+/// finished activity.
+fn read_calendar(data: &str) -> Project {
+    let mut xer = String::from("ERMHDR\t19.12\t2026-01-30\tProject\ta\tb\tc\td\tUSD\r\n");
+    let calendar = format!("clndr_id=1|clndr_name=C|default_flag=Y|clndr_data={data}");
+    xer += &table("CALENDAR", &[&calendar]).replace('#', "|");
+    xer += &table(
+        "PROJECT",
+        &["proj_id=1|proj_short_name=P|export_flag=Y|clndr_id=1"],
+    );
+    xer += &table("PROJWBS", &["wbs_id=1|proj_id=1|wbs_name=P"]);
+    xer += &table(
+        "TASK",
+        &["task_id=1|proj_id=1|wbs_id=1|clndr_id=1|task_name=Dig|task_type=TT_Task|status_code=TK_Complete|target_drtn_hr_cnt=100|remain_drtn_hr_cnt=0|act_start_date=2026-02-02 07:00|act_end_date=2026-02-13 17:00"],
+    );
+    xer += "%E\r\n";
+    zaf_mpp::read_xer_bytes(xer.as_bytes()).expect("sample reads")
+}
+
+/// Data for [`read_calendar`]: Monday to Saturday from 07:00 to 17:00, and
+/// 9 February 2026 off.
+fn day_lists() -> (String, String) {
+    let days: String = (2..=7)
+        .map(|d| format!("(0##{d}()((0##0(s#07:00#f#17:00)())))"))
+        .collect();
+    (
+        format!("(0##DaysOfWeek()({days}))"),
+        "(0##Exceptions()((0##0(d#46062)())))".to_string(),
+    )
+}
+
+/// Some files leave out the name of the record around a calendar's lists.
+/// They also put two DEL characters where a line would end.
+#[test]
+fn xer_calendar_data_is_read_whatever_its_outer_record_is_called() {
+    let (days, exceptions) = day_lists();
+    let layouts = [
+        format!("(0##CalendarData()({days}{exceptions}))"),
+        format!("(0##()({days}{exceptions}))"),
+        format!("(0##()(\u{7f}\u{7f}  {days}\u{7f}\u{7f}  {exceptions}))"),
+        format!("(0##Other()({days}{exceptions}))"),
+        format!("(0##()())(0##()({days}{exceptions}))"),
+        format!("{days}{exceptions}"),
+    ];
+    for data in layouts {
+        let project = read_calendar(&data);
+        let calendar = &project.calendars[0];
+        let working: Vec<bool> = calendar.days.iter().flatten().map(|d| d.working).collect();
+        assert_eq!(
+            working,
+            [false, true, true, true, true, true, true],
+            "{data}"
+        );
+        assert_eq!(calendar.exceptions.len(), 1, "{data}");
+        assert!(!calendar.exceptions[0].working, "{data}");
+        // 2 to 13 February without Sunday the 8th and Monday the 9th.
+        let dig = task(&project, "Dig");
+        assert_eq!(hours(dig.actual_duration), Some(100.0), "{data}");
+        assert!(project.unread.is_empty(), "{data}");
+    }
+}
+
+#[test]
+fn xer_calendars_that_could_not_be_read_are_counted() {
+    let (days, exceptions) = day_lists();
+    let unreadable = [
+        "text".to_string(),
+        // Cut short.
+        "(0##CalendarData()(".to_string(),
+        format!("(0##CalendarData()({days}"),
+        // The list of days has no name, or is a level further down.
+        format!("(0##()({}{exceptions}))", days.replace("DaysOfWeek", "")),
+        format!("(0##()((0##()({days}{exceptions}))))"),
+        // A day, a time and a date that are not one.
+        format!("(0##()({}))", days.replace("##7()", "##()")),
+        format!("(0##()({}))", days.replacen("17:00", "5 o'clock", 1)),
+        format!("(0##()({}))", days.replacen("#f#17:00", "", 1)),
+        format!("(0##()({days}{}))", exceptions.replace("46062", "x")),
+    ];
+    for data in unreadable {
+        let unread = read_calendar(&data).unread;
+        assert_eq!(unread.len(), 1, "{data}");
+        assert_eq!(unread[0].what, "calendars that could not be read");
+        assert_eq!(unread[0].count, 1);
+    }
+    // Nothing to read is not a failure: P6 has a default week.
+    for data in [
+        String::new(),
+        "(0##CalendarData()())".to_string(),
+        "(0##()((0##VIEW(ShowTotal#Y)())(0##Exceptions()())))".to_string(),
+        format!("(0##()({exceptions}))"),
+        format!("(0##()({}))", days.replacen("(s#07:00#f#17:00)", "()", 1)),
+    ] {
+        assert!(read_calendar(&data).unread.is_empty(), "{data}");
+    }
+}
+
 /// A project of three activities with two baseline projects.
 fn pmxml(current: &str, options: &str) -> String {
     let activities = |offset: i32, rows: &[&str]| -> String {

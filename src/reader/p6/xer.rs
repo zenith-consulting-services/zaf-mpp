@@ -324,6 +324,7 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
 
     // Calendar data nested past the depth limit fails the whole read.
     let mut too_deep = false;
+    let mut unread_calendars = 0;
     for_each(
         "calendar",
         Box::new(|row| {
@@ -341,8 +342,9 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
                 ..P6Calendar::default()
             };
             if let Some(clndr_data) = row.str("clndr_data") {
-                if apply_calendar_data(&mut calendar, clndr_data).is_err() {
-                    too_deep = true;
+                match apply_calendar_data(&mut calendar, clndr_data) {
+                    Ok(all_read) => unread_calendars += usize::from(!all_read),
+                    Err(structured_text::TooDeep) => too_deep = true,
                 }
             }
             data.calendars.push(calendar);
@@ -354,6 +356,8 @@ fn parse(bytes: &[u8]) -> MppResult<P6Data> {
             limit: MAX_NESTING_DEPTH,
         });
     }
+    data.unread
+        .add("calendars that could not be read", unread_calendars);
 
     for_each(
         "projwbs",
@@ -612,14 +616,29 @@ fn tokenize(line: &str) -> Vec<String> {
 /// exception tables. Ported from TableContextReader.processCalendar and
 /// friends. Day records are named "1" (Sunday) through "7" (Saturday);
 /// exceptions carry `d` = days since 1899-12-30.
+///
+/// Returns false when the data has something that could not be read, which
+/// leaves the calendar with fewer working times or exceptions than P6 has,
+/// or with the default week.
 fn apply_calendar_data(
     calendar: &mut P6Calendar,
     clndr_data: &str,
-) -> Result<(), structured_text::TooDeep> {
+) -> Result<bool, structured_text::TooDeep> {
     let root = structured_text::parse(clndr_data)?;
-    // The root record is CalendarData; tolerate blobs where the day /
-    // exception lists are at the top level.
-    let base = root.child("CalendarData").unwrap_or(&root);
+    let mut all_read = !root.malformed;
+
+    // The outer record is usually named CalendarData, but some files leave
+    // the name out: `(0||()(`. MPXJ never looks at it: it asks the outer
+    // record, whatever it is, for DaysOfWeek and Exceptions. Lists at the
+    // top level, with no outer record, are accepted too.
+    let records = || std::iter::once(&root).chain(&root.children);
+    let Some(base) = records()
+        .find(|r| r.child("DaysOfWeek").is_some())
+        .or_else(|| records().find(|r| r.child("Exceptions").is_some()))
+        .or(root.children.first())
+    else {
+        return Ok(all_read);
+    };
 
     if let Some(days) = base.child("DaysOfWeek") {
         for day in &days.children {
@@ -629,11 +648,12 @@ fn apply_calendar_data(
                 .and_then(|n| n.parse::<usize>().ok())
                 .filter(|n| (1..=7).contains(n))
             else {
+                all_read = false;
                 continue;
             };
             let slot = &mut calendar.days[index - 1];
             slot.present = true;
-            slot.ranges = hour_ranges(&day.children);
+            slot.ranges = hour_ranges(&day.children, &mut all_read);
         }
         // Days absent from the data are explicitly non-working in P6,
         // matching MPXJ's pass over all seven days.
@@ -643,25 +663,33 @@ fn apply_calendar_data(
                 slot.ranges = Vec::new();
             }
         }
+    } else {
+        // No list of days is normal: P6 then has its default week. A list
+        // under another name, or under none, is not. VIEW is a display
+        // setting.
+        let known = ["Exceptions", "VIEW"];
+        all_read &= !base.children.iter().any(|c| {
+            !c.children.is_empty() && !c.record_name.as_deref().is_some_and(|n| known.contains(&n))
+        });
     }
 
     if let Some(exceptions) = base.child("Exceptions") {
         for exception in &exceptions.children {
-            let Some(days_from_epoch) =
-                exception.attribute("d").and_then(|d| d.parse::<i64>().ok())
-            else {
-                continue;
-            };
-            let Some(date) = exception_date(days_from_epoch) else {
+            let date = exception
+                .attribute("d")
+                .and_then(|d| d.parse::<i64>().ok())
+                .and_then(exception_date);
+            let Some(date) = date else {
+                all_read = false;
                 continue;
             };
             calendar.exceptions.push(P6CalendarException {
                 date,
-                ranges: hour_ranges(&exception.children),
+                ranges: hour_ranges(&exception.children, &mut all_read),
             });
         }
     }
-    Ok(())
+    Ok(all_read)
 }
 
 /// Calendar exception date from its day number, or `None` outside the
@@ -678,18 +706,27 @@ fn exception_date(days_from_epoch: i64) -> Option<MppDate> {
 
 /// Extract (start, end) second-of-day ranges from hour records with `s`
 /// and `f` attributes. Incomplete or unparseable records are skipped,
-/// matching MPXJ's lenient calendar handling.
-fn hour_ranges(records: &[structured_text::StructuredTextRecord]) -> Vec<(u32, u32)> {
-    records
-        .iter()
-        .filter_map(|r| {
-            let start = parse_calendar_time(r.attribute("s")?)?;
-            let finish = parse_calendar_time(r.attribute("f")?)?;
+/// matching MPXJ's lenient calendar handling, and clear `all_read` unless
+/// they have no times at all.
+fn hour_ranges(
+    records: &[structured_text::StructuredTextRecord],
+    all_read: &mut bool,
+) -> Vec<(u32, u32)> {
+    let mut ranges = Vec::with_capacity(records.len());
+    for record in records {
+        let start = record.attribute("s").unwrap_or_default();
+        let finish = record.attribute("f").unwrap_or_default();
+        if start.is_empty() && finish.is_empty() {
+            continue;
+        }
+        match (parse_calendar_time(start), parse_calendar_time(finish)) {
             // A finish of 00:00 means end-of-day.
-            let finish = if finish == 0 { 24 * 3600 } else { finish };
-            Some((start, finish))
-        })
-        .collect()
+            (Some(start), Some(0)) => ranges.push((start, 24 * 3600)),
+            (Some(start), Some(finish)) => ranges.push((start, finish)),
+            _ => *all_read = false,
+        }
+    }
+    ranges
 }
 
 #[cfg(test)]

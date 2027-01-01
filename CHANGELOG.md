@@ -38,6 +38,11 @@
 - XER: a project whose critical activities are its longest path now uses
   P6's own flag for it. The setting was compared in the wrong case, and
   such projects were read as critical by float.
+- XER: a calendar whose data leaves out the name of its outer record
+  (`(0||()(` for `(0||CalendarData()(`) is now read. Its working times and
+  exceptions were lost, and it became Monday to Friday, 08:00 to 16:00.
+- XER: calendars with data that could not be read, in full or in part, are
+  counted in `unread` as "calendars that could not be read".
 - MPP of Project 2013 and later: calendars were read with the field order of
   Project 2010. Most were lost, and with them their working times and
   exceptions, and resources could have the wrong calendar.

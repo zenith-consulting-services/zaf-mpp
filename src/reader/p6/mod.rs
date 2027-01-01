@@ -484,6 +484,35 @@ pub(crate) fn resource_type_from_xml(value: &str) -> Option<&'static str> {
 /// `yyyy-M-dd[ HH[:][.]mm[[:][.]ss]]`) and the PMXML ISO form
 /// (`2023-04-17T08:00:00`).
 pub(crate) fn parse_datetime(text: &str) -> Option<MppDateTime> {
+    parse_plain_datetime(text.as_bytes()).or_else(|| parse_any_datetime(text))
+}
+
+/// The form P6 writes in XER, `2023-04-17 08:00`, without the searches the
+/// other forms need. `None` for any other text, valid or not.
+fn parse_plain_datetime(text: &[u8]) -> Option<MppDateTime> {
+    let &[y1, y2, y3, y4, b'-', m1, m2, b'-', d1, d2, b' ', h1, h2, b':', n1, n2] = text else {
+        return None;
+    };
+    let two_digits = |tens: u8, ones: u8| {
+        let (tens, ones) = (tens.wrapping_sub(b'0'), ones.wrapping_sub(b'0'));
+        (tens < 10 && ones < 10).then_some(tens * 10 + ones)
+    };
+    let year = i32::from(two_digits(y1, y2)?) * 100 + i32::from(two_digits(y3, y4)?);
+    let (month, day) = (two_digits(m1, m2)?, two_digits(d1, d2)?);
+    let (hour, minute) = (two_digits(h1, h2)?, two_digits(n1, n2)?);
+    let date = MppDate::new(year, month, day);
+    let valid = date_in_range(date)
+        && (1..=12).contains(&month)
+        && (1..=31).contains(&day)
+        && hour < 24
+        && minute < 60;
+    valid.then_some(MppDateTime {
+        date,
+        seconds_since_midnight: u32::from(hour) * 3600 + u32::from(minute) * 60,
+    })
+}
+
+fn parse_any_datetime(text: &str) -> Option<MppDateTime> {
     let text = text.trim();
     let (date_part, time_part) = match text.find([' ', 'T']) {
         Some(idx) => (&text[..idx], Some(&text[idx + 1..])),
@@ -652,6 +681,30 @@ mod tests {
         // Date only.
         let dt = parse_datetime("2023-04-17").unwrap();
         assert_eq!(dt.to_string(), "2023-04-17T00:00:00");
+    }
+
+    #[test]
+    fn plain_datetimes_parse_the_same_either_way() {
+        for text in [
+            "2023-04-17 08:30",
+            "0999-04-17 08:30",
+            "1000-12-31 23:59",
+            "2023-00-17 08:30",
+            "2023-13-17 08:30",
+            "2023-02-31 08:30",
+            "2023-04-00 08:30",
+            "2023-04-32 08:30",
+            "2023-04-17 24:00",
+            "2023-04-17 08:60",
+            "2023-04-1/ 08:30",
+            "2023-04-17 :8:30",
+            "2023-04-17 +8:30",
+            "2023-04-17T08:30",
+            "2023-04-17 08.30",
+        ] {
+            assert_eq!(parse_datetime(text), parse_any_datetime(text), "{text}");
+        }
+        assert!(parse_plain_datetime(b"2023-04-17 08:30").is_some());
     }
 
     #[test]

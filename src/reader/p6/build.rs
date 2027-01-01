@@ -20,6 +20,7 @@ use crate::model::{
     Resource, Task, TaskMode, TimeRange,
 };
 use crate::reader::depth::{charge_wbs_text, TextBudget, MAX_OUTLINE_DEPTH};
+use crate::util::sort_dedup_keep_last;
 
 pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
     let mut unread = std::mem::take(&mut data.unread);
@@ -1272,19 +1273,30 @@ fn weekday_index(date: crate::util::MppDate) -> usize {
     ((days_from_civil(date) + 4).rem_euclid(7)) as usize
 }
 
-/// A day's working ranges and their whole-day hours.
-type DayRanges<'a> = (&'a [(u32, u32)], f64);
-
 /// A P6 calendar prepared for working-hour sums: each weekday's ranges
 /// and hours, and the exceptions by date.
 pub(super) struct CalendarHours<'a> {
     week: [Vec<(u32, u32)>; 7],
     week_hours: [f64; 7],
-    /// Exception ranges and their whole-day hours, by date.
-    exceptions: HashMap<crate::util::MppDate, DayRanges<'a>>,
-    /// Exception dates in order, with the working seconds each adds over
-    /// its weekday, and running totals of those differences.
-    exception_order: Vec<(crate::util::MppDate, i64)>,
+    /// In order of date, one for each.
+    exceptions: Vec<ExceptionHours<'a>>,
+    /// Every working period starts and ends on a quarter of an hour.
+    quarter_hours: bool,
+}
+
+struct ExceptionHours<'a> {
+    date: crate::util::MppDate,
+    ranges: &'a [(u32, u32)],
+    /// Whole-day hours.
+    hours: f64,
+    /// Working seconds that this exception and those before it add over
+    /// their weekdays.
+    added: i64,
+}
+
+/// Whether a time of day is on a quarter of an hour.
+fn on_quarter_hour(seconds: u32) -> bool {
+    seconds % 900 == 0
 }
 
 /// Hours of a whole day's ranges, summed range by range.
@@ -1332,29 +1344,33 @@ impl<'a> CalendarHours<'a> {
             }
         });
         let week_hours = std::array::from_fn(|i| range_hours(&week[i]));
-        let exceptions: HashMap<_, _> = cal
+        let mut exceptions: Vec<_> = cal
             .exceptions
             .iter()
-            .map(|e| (e.date, (e.ranges.as_slice(), range_hours(&e.ranges))))
-            .collect();
-        let mut exception_order: Vec<_> = exceptions
-            .iter()
-            .map(|(&date, &(ranges, _))| {
-                let delta = range_seconds(ranges) - range_seconds(&week[weekday_index(date)]);
-                (date, delta)
+            .map(|e| ExceptionHours {
+                date: e.date,
+                ranges: &e.ranges,
+                hours: range_hours(&e.ranges),
+                added: range_seconds(&e.ranges) - range_seconds(&week[weekday_index(e.date)]),
             })
             .collect();
-        exception_order.sort_by_key(|&(date, _)| date);
+        sort_dedup_keep_last(&mut exceptions, |e| e.date);
         let mut running = 0i64;
-        for entry in &mut exception_order {
-            running = running.saturating_add(entry.1);
-            entry.1 = running;
+        for exception in &mut exceptions {
+            running = running.saturating_add(exception.added);
+            exception.added = running;
         }
+        let quarter_hours = week
+            .iter()
+            .map(Vec::as_slice)
+            .chain(exceptions.iter().map(|e| e.ranges))
+            .flatten()
+            .all(|&(start, end)| on_quarter_hour(start) && on_quarter_hour(end));
         CalendarHours {
             week,
             week_hours,
             exceptions,
-            exception_order,
+            quarter_hours,
         }
     }
 
@@ -1365,33 +1381,22 @@ impl<'a> CalendarHours<'a> {
 
     /// Ranges in force on `day`, and their whole-day hours.
     pub(super) fn day(&self, day: crate::util::MppDate) -> (&[(u32, u32)], f64) {
-        match self.exceptions.get(&day) {
-            Some(&(ranges, full)) => (ranges, full),
-            None => {
+        match self.exceptions.binary_search_by_key(&day, |e| e.date) {
+            Ok(i) => (self.exceptions[i].ranges, self.exceptions[i].hours),
+            Err(_) => {
                 let w = weekday_index(day);
                 (&self.week[w], self.week_hours[w])
             }
         }
     }
 
-    /// Sum of the exception differences for dates strictly between `from`
-    /// and `to`.
+    /// Working seconds that the exceptions strictly between `from` and `to`
+    /// add over their weekdays.
     fn exception_delta(&self, from: crate::util::MppDate, to: crate::util::MppDate) -> i64 {
-        let before = |date| {
-            let n = self.exception_order.partition_point(|&(d, _)| d < date);
-            if n == 0 {
-                0
-            } else {
-                self.exception_order[n - 1].1
-            }
-        };
-        let after_from = self.exception_order.partition_point(|&(d, _)| d <= from);
-        let start = if after_from == 0 {
-            0
-        } else {
-            self.exception_order[after_from - 1].1
-        };
-        before(to) - start
+        // What the first `count` exceptions add.
+        let added = |count: usize| count.checked_sub(1).map_or(0, |i| self.exceptions[i].added);
+        added(self.exceptions.partition_point(|e| e.date < to))
+            - added(self.exceptions.partition_point(|e| e.date <= from))
     }
 }
 
@@ -1408,7 +1413,11 @@ fn working_hours_between(
     if to < from || (to == from && to_dt.seconds_since_midnight < from_dt.seconds_since_midnight) {
         return 0.0;
     }
-    if days_from_civil(to) - days_from_civil(from) <= DAY_BY_DAY_MAX_DAYS {
+    // Quarters of an hour add up without any rounding, in any order.
+    let exact = cal.quarter_hours
+        && on_quarter_hour(from_dt.seconds_since_midnight)
+        && on_quarter_hour(to_dt.seconds_since_midnight);
+    if !exact && days_from_civil(to) - days_from_civil(from) <= DAY_BY_DAY_MAX_DAYS {
         working_hours_day_by_day(cal, from_dt, to_dt)
     } else {
         working_hours_whole_weeks(cal, from_dt, to_dt)
@@ -1454,7 +1463,7 @@ fn working_hours_day_by_day(
 
 /// [`working_hours_between`] for long spans: the full days in between are
 /// counted as whole weeks. Equal to the day-by-day sum up to floating-point
-/// rounding.
+/// rounding, and exactly if all the times are on a quarter of an hour.
 fn working_hours_whole_weeks(
     cal: &CalendarHours,
     from_dt: crate::util::MppDateTime,
@@ -1732,6 +1741,36 @@ mod tests {
                 .abs()
                 < 1e-9
         );
+    }
+
+    #[test]
+    fn quarter_hours_add_up_to_the_same_number_either_way() {
+        let mut cal = P6Calendar::default();
+        for (i, day) in cal.days.iter_mut().enumerate().skip(1) {
+            day.present = true;
+            day.ranges = vec![(7 * 3600 + 900 * i as u32, 12 * 3600), (46_800, 62_100)];
+        }
+        let base = crate::util::MppDate::new(2024, 1, 1);
+        for offset in [3, 10, 10, 300] {
+            cal.exceptions.push(P6CalendarException {
+                date: base.plus_days(offset),
+                ranges: vec![(0, 900 * offset as u32 % 86_400)],
+            });
+        }
+        let prepared = CalendarHours::new(&cal);
+        assert!(prepared.quarter_hours);
+        for i in 0..1_000i64 {
+            let at = |days: i64, quarter: i64| crate::util::MppDateTime {
+                date: base.plus_days(days),
+                seconds_since_midnight: quarter as u32 * 900,
+            };
+            let (from, to) = (at(i % 13 - 2, i % 97), at(i % 13 + i, i * 7 % 97));
+            if from <= to {
+                let fast = working_hours_whole_weeks(&prepared, from, to);
+                let slow = working_hours_day_by_day(&prepared, from, to);
+                assert_eq!(fast.to_bits(), slow.to_bits(), "{from:?} to {to:?}");
+            }
+        }
     }
 
     #[test]

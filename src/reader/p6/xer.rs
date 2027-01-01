@@ -80,14 +80,20 @@ impl<'a> Row<'_, 'a> {
     }
 
     fn i32(&self, column: usize) -> Option<i32> {
-        self.str(column)?.trim().parse().ok()
+        trim(self.str(column)?).parse().ok()
     }
 
     /// Numeric field, honouring the file's currency separators the way
     /// XerFile's DecimalFormat reparse does.
     fn f64(&self, column: usize) -> Option<f64> {
-        let raw = self.str(column)?.trim();
+        let raw = trim(self.str(column)?);
         let Separators { decimal, group } = self.separators;
+        if let Some(value) = plain_number(raw) {
+            // Unless what was read as a point means something else.
+            if decimal == '.' && group == ',' {
+                return Some(value);
+            }
+        }
         if !raw.contains(group) && (decimal == '.' || !raw.contains(decimal)) {
             return raw.parse().ok();
         }
@@ -108,6 +114,55 @@ impl<'a> Row<'_, 'a> {
     }
 }
 
+/// `text.trim()`, which is slow when there is nothing to trim.
+fn trim(text: &str) -> &str {
+    match text.as_bytes() {
+        [only] if only.is_ascii_graphic() => text,
+        [first, .., last] if first.is_ascii_graphic() && last.is_ascii_graphic() => text,
+        _ => text.trim(),
+    }
+}
+
+/// The value of a number of up to 15 digits such as `-12.5`, with a digit on
+/// each side of the point if it has one. `None` for any other text, which
+/// `str::parse` may still be able to read.
+///
+/// Such a number is an integer over a power of ten, both of which an `f64`
+/// holds exactly, so dividing them rounds once, to the same value as
+/// `str::parse`.
+fn plain_number(text: &str) -> Option<f64> {
+    const POWERS: [f64; 16] = [
+        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+    ];
+    let text = text.as_bytes();
+    let (negative, digits) = match text {
+        [b'-', rest @ ..] => (true, rest),
+        _ => (false, text),
+    };
+    if digits.is_empty() || digits.len() > 16 {
+        return None;
+    }
+    let mut integer = 0u64;
+    let mut point = None;
+    for (i, &c) in digits.iter().enumerate() {
+        match c {
+            b'0'..=b'9' => integer = integer * 10 + u64::from(c - b'0'),
+            b'.' if point.is_none() && i > 0 => point = Some(i),
+            _ => return None,
+        }
+    }
+    let decimals = match point {
+        Some(point) => digits.len() - 1 - point,
+        None if digits.len() > 15 => return None,
+        None => 0,
+    };
+    if point.is_some() && decimals == 0 {
+        return None;
+    }
+    let value = integer as f64 / POWERS[decimals];
+    Some(if negative { -value } else { value })
+}
+
 /// XER escapes a literal `"` as `""`, ported from XerFile.unescapeQuotes.
 fn unescape_quotes(value: Cow<str>) -> Cow<str> {
     if value.contains("\"\"") {
@@ -122,7 +177,7 @@ fn unescape_quotes(value: Cow<str>) -> Cow<str> {
 /// whole.
 #[derive(Default)]
 struct Table<'a> {
-    /// The `%F` record, tag included.
+    /// The `%F` record in lower case, tag included.
     header: Vec<Cow<'a, str>>,
     rows: Vec<&'a str>,
 }
@@ -131,7 +186,7 @@ impl<'a> Table<'a> {
     /// Index of the column `name` (in lower case), the last one if several
     /// have it. `usize::MAX`, which no row has, if none does.
     fn column(&self, name: &str) -> usize {
-        let index = self.header.iter().skip(1).rposition(|c| same_name(c, name));
+        let index = self.header.iter().skip(1).rposition(|c| c == name);
         index.map_or(usize::MAX, |i| i + 1)
     }
 
@@ -144,15 +199,6 @@ impl<'a> Table<'a> {
                 separators,
             });
         }
-    }
-}
-
-/// Whether `name`, in any case, is `lower_case`.
-fn same_name(name: &str, lower_case: &str) -> bool {
-    if name.is_ascii() {
-        name.eq_ignore_ascii_case(lower_case)
-    } else {
-        name.to_lowercase() == lower_case
     }
 }
 
@@ -352,6 +398,14 @@ fn parse(text: &str) -> MppResult<P6Data<'_>> {
             }
             "%F" => {
                 if let Some(table) = current {
+                    for name in &mut record {
+                        if !name
+                            .bytes()
+                            .all(|b| b.is_ascii() && !b.is_ascii_uppercase())
+                        {
+                            *name = Cow::Owned(name.to_lowercase());
+                        }
+                    }
                     tables[table].get_or_insert_default().header = std::mem::take(&mut record);
                 }
             }
@@ -1050,6 +1104,44 @@ mod tests {
         assert_eq!(fields[2], "has\ttab");
         assert_eq!(fields[3], "say \"hi\"");
         assert_eq!(fields[4], "plain");
+    }
+
+    #[test]
+    fn plain_numbers_have_the_value_str_parse_gives() {
+        for text in [
+            "0",
+            "-0",
+            "7",
+            "40.00",
+            "-12.5",
+            "0.1",
+            "1234.56789",
+            "999999999999999",
+            "0.00000000000001",
+            "12345678.9012345",
+        ] {
+            let expected: f64 = text.parse().unwrap();
+            let value = plain_number(text).expect(text);
+            assert_eq!(value.to_bits(), expected.to_bits(), "{text}");
+        }
+        for text in [
+            "",
+            "-",
+            ".",
+            "5.",
+            ".5",
+            "-.5",
+            "1.2.3",
+            "+1",
+            "1e3",
+            "1,000",
+            "NaN",
+            "--1",
+            "1234567890123456",
+            "1 2",
+        ] {
+            assert_eq!(plain_number(text), None, "{text}");
+        }
     }
 
     #[test]

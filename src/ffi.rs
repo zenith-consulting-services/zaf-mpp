@@ -217,10 +217,11 @@ fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
 }
 
 fn string_to_raw(s: impl Into<Vec<u8>>) -> *mut c_char {
-    // `s` is always either JSON (`serde_json`'s or `crate::json`'s) (never contains a raw NUL
-    // byte: JSON escapes control characters) or a literal fallback string
-    // we wrote ourselves, so this cannot fail in practice; the null
-    // fallback exists only so a future change can't turn it into UB.
+    // `s` is always either JSON, `serde_json`'s or `crate::json`'s (never
+    // contains a raw NUL byte: JSON escapes control characters), or a
+    // literal fallback string we wrote ourselves, so this cannot fail in
+    // practice; the null fallback exists only so a future change can't turn
+    // it into UB.
     match CString::new(s) {
         Ok(c) => c.into_raw(),
         Err(_) => ptr::null_mut(),

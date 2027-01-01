@@ -212,6 +212,8 @@ fn read_properties(props: &Props, application_version: Option<u32>) -> ProjectPr
         must_finish_by: None,
         baseline_source: None,
         progress_mode: None,
+        lag_calendar: None,
+        start_to_start_lag_from: None,
     }
 }
 
@@ -1492,6 +1494,8 @@ fn read_tasks(
             ),
             secondary_constraint_type: None,
             secondary_constraint_date: None,
+            external_early_start: None,
+            external_late_finish: None,
             deadline: get_timestamp(pick(data, data2, deadline_block), deadline_off),
             calendar_unique_id,
             minutes_per_day: None,

@@ -116,6 +116,8 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
             .unwrap_or(0),
         must_finish_by: project.plan_end_date,
         progress_mode: project.progress_mode,
+        lag_calendar: project.lag_calendar,
+        start_to_start_lag_from: project.start_to_start_lag_from,
         ..ProjectProperties::default()
     };
 
@@ -505,6 +507,10 @@ pub(crate) fn build_project(mut data: P6Data) -> MppResult<Project> {
         } else {
             BaselineSource::PlannedDates
         });
+    }
+
+    if let Some(rows) = rows {
+        rows.count_unread_dates(&activities, &mut unread);
     }
 
     Ok(Project {
@@ -1098,6 +1104,8 @@ fn new_activity_task(
         constraint_date: a.cstr_date,
         secondary_constraint_type: a.cstr_type2,
         secondary_constraint_date: a.cstr_date2,
+        external_early_start: a.external_early_start_date,
+        external_late_finish: a.external_late_end_date,
         minutes_per_day: periods.map(|p| p[0]),
         minutes_per_week: periods.map(|p| p[1]),
         minutes_per_month: periods.map(|p| p[2]),
@@ -1166,6 +1174,8 @@ pub(crate) fn blank_task(unique_id: i32) -> Task {
         constraint_date: None,
         secondary_constraint_type: None,
         secondary_constraint_date: None,
+        external_early_start: None,
+        external_late_finish: None,
         deadline: None,
         calendar_unique_id: None,
         minutes_per_day: None,

@@ -25,6 +25,10 @@ pub struct Project {
     /// What the reader saw in the file and does not read, where it can be
     /// counted. Counts cover the whole file, not one project, and only the
     /// kinds found are listed.
+    ///
+    /// P6 expected finish, suspend and resume dates are counted because they
+    /// are not given on the task, although suspend and resume dates are used
+    /// to work out [`Task::actual_duration`].
     pub unread: Vec<Unread>,
 }
 
@@ -105,6 +109,14 @@ pub struct ProjectProperties {
     /// How P6 schedules progress made out of sequence (P6 only, `None` if
     /// the file does not say).
     pub progress_mode: Option<ProgressMode>,
+    /// The calendar P6 measures the lag of every relationship on (P6 only,
+    /// `None` if the file does not say). Oracle's help gives the successor's
+    /// calendar as the one used when none was chosen.
+    pub lag_calendar: Option<LagCalendar>,
+    /// What P6 counts the lag of a start-to-start relationship from when the
+    /// predecessor started out of sequence (P6 only, `None` if the file does
+    /// not say). P6 does not use it with [`ProgressMode::ActualDates`].
+    pub start_to_start_lag_from: Option<StartToStartLagFrom>,
 }
 
 /// What [`Task::baseline`] holds.
@@ -126,6 +138,31 @@ pub enum ProgressMode {
     RetainedLogic,
     ProgressOverride,
     ActualDates,
+}
+
+/// P6's option "Calendar for scheduling relationship lag".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum LagCalendar {
+    Predecessor,
+    Successor,
+    /// The project's default calendar.
+    ProjectDefault,
+    /// Every hour of every day.
+    TwentyFourHour,
+    /// The file has a value this crate does not know.
+    Unknown,
+}
+
+/// P6's option "Calculate start-to-start lag from".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum StartToStartLagFrom {
+    /// Lag runs with the time since the predecessor's actual start, whatever
+    /// work was done on it.
+    ActualStart,
+    /// What is left of the lag is counted from the predecessor's early start.
+    EarlyStart,
+    /// The file has a value this crate does not know.
+    Unknown,
 }
 
 /// P6 activity type.
@@ -280,6 +317,12 @@ pub struct Task {
     /// P6's secondary constraint. `None` if the activity has none.
     pub secondary_constraint_type: Option<ConstraintType>,
     pub secondary_constraint_date: Option<MppDateTime>,
+    /// What is left of a P6 activity's lost links: P6 sets these dates when
+    /// an activity is imported without the other project it has relationships
+    /// with. They stand in for a predecessor there (early start) and a
+    /// successor there (late finish). `None` for MPP and for P6 WBS rows.
+    pub external_early_start: Option<MppDateTime>,
+    pub external_late_finish: Option<MppDateTime>,
     /// Microsoft Project's deadline, which does not move the task.
     pub deadline: Option<MppDateTime>,
 

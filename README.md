@@ -181,8 +181,9 @@ gives, and every item has all of its fields. With `ZAF_MPP_OMIT_EMPTY` (1) a
 field of an object is left out if its value is `null` or `[]`, which makes the
 JSON much shorter. Any other flag is an error. The rule is exact: a field that
 is missing from an item, or a list that is in no batch, means `null` or `[]`,
-and nothing else is left out. `false`, `0`, `""` and `{}` stay, and so does every item of a list,
-so positions do not change: the ten `baselines` of a task are still ten.
+and nothing else is left out. `false`, `0`, `""` and `{}` stay, and so does
+every item of a list, so positions do not change: the ten `baselines` of a
+task are still ten.
 
 ```json
 {"id": 1, "name": null, "active": false, "predecessors": [], "baselines": [{"cost": null}, {"cost": 5.0}]}

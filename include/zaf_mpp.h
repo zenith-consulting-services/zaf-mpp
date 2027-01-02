@@ -36,6 +36,11 @@
  * treat an unknown kind as a failed parse. Anything else that changes
  * increments the ABI version.
  *
+ * README.md describes the fields that need explaining. Two P6 properties,
+ * lag_calendar and start_to_start_lag_from, are null when the file does not
+ * say and "Unknown" when it has a value the library does not know. A P6 task's
+ * external_early_start and external_late_finish are dates or null.
+ *
  * One call or batches. zaf_mpp_parse_project returns the whole project as one
  * JSON text: the simplest choice, and fine for most schedules. That text is
  * larger than the parsed project, and for a moment both are in memory. Use

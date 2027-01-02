@@ -28,13 +28,14 @@ mod float;
 #[cfg(test)]
 pub(crate) use build::blank_task;
 pub(crate) use build::build_project;
-pub(crate) use float::{calculate_missing_float, CalculatedFloat, LagCalendar, TotalFloatType};
+pub(crate) use float::{calculate_missing_float, CalculatedFloat, TotalFloatType};
 
 use std::borrow::Cow;
 
 use crate::id_map::{id_set, IdMap, IdSet};
 use crate::model::{
-    ActivityType, ConstraintType, PercentCompleteType, ProgressMode, RelationType, ResourceType,
+    ActivityType, ConstraintType, LagCalendar, PercentCompleteType, ProgressMode, RelationType,
+    ResourceType, StartToStartLagFrom,
 };
 use crate::util::{MppDate, MppDateTime, MppDuration, TimeUnit};
 
@@ -135,7 +136,11 @@ pub(crate) struct P6Project<'a> {
     /// How total float is calculated (PMXML only; XER stores the result).
     pub total_float_type: TotalFloatType,
     /// Calendar for relationship lag (PMXML only).
-    pub lag_calendar: LagCalendar,
+    pub lag_calendar: Option<LagCalendar>,
+    /// The lag calendar to calculate float with (PMXML only), so that float
+    /// is the same as in MPXJ.
+    pub float_lag_calendar: Option<LagCalendar>,
+    pub start_to_start_lag_from: Option<StartToStartLagFrom>,
     pub clndr_id: Option<i32>,
     pub wbs_code_separator: Option<Cow<'a, str>>,
     pub guid: Option<[u8; 16]>,
@@ -213,6 +218,8 @@ pub(crate) struct P6Activity<'a> {
     pub finish_date: Option<MppDateTime>,
     /// Expected finish (PMXML only).
     pub expect_end_date: Option<MppDateTime>,
+    pub external_early_start_date: Option<MppDateTime>,
+    pub external_late_end_date: Option<MppDateTime>,
 
     pub cstr_type: ConstraintType,
     pub cstr_date: Option<MppDateTime>,
@@ -442,6 +449,50 @@ pub(crate) fn progress_mode_from_xml(value: &str) -> Option<ProgressMode> {
         _ => None,
     }
 }
+
+/// Ported from `RelationshipLagCalendarHelper.getInstanceFromXer`, which
+/// takes any other value as the predecessor's calendar. Oracle's XER data map
+/// has the column but not its values.
+pub(crate) fn lag_calendar_from_xer(value: &str) -> LagCalendar {
+    match value {
+        "rcal_Predecessor" => LagCalendar::Predecessor,
+        "rcal_Successor" => LagCalendar::Successor,
+        "rcal_ProjDefault" => LagCalendar::ProjectDefault,
+        "rcal_24Hour" => LagCalendar::TwentyFourHour,
+        _ => LagCalendar::Unknown,
+    }
+}
+
+/// Ported from `RelationshipLagCalendarHelper.getInstanceFromXml`. Oracle's
+/// web services reference lists the same four values.
+pub(crate) fn lag_calendar_from_xml(value: &str) -> LagCalendar {
+    match value {
+        "Predecessor Activity Calendar" => LagCalendar::Predecessor,
+        "Successor Activity Calendar" => LagCalendar::Successor,
+        "Project Default Calendar" => LagCalendar::ProjectDefault,
+        "24 Hour Calendar" => LagCalendar::TwentyFourHour,
+        _ => LagCalendar::Unknown,
+    }
+}
+
+/// The yes or no of `sched_lag_early_start_flag` in XER and
+/// `StartToStartLagCalculationType` in PMXML. Yes is from the early start:
+/// the XER column says so, and MPXJ reads both as
+/// `ComputeStartToStartLagFromEarlyStart`. Oracle's documentation calls the
+/// PMXML field a boolean without saying which way round it is. The MPXJ test
+/// data has four projects in both formats, all with `Y` and `1`.
+pub(crate) fn start_to_start_lag_from(value: &str) -> StartToStartLagFrom {
+    match value {
+        "Y" | "1" | "true" => StartToStartLagFrom::EarlyStart,
+        "N" | "0" | "false" => StartToStartLagFrom::ActualStart,
+        _ => StartToStartLagFrom::Unknown,
+    }
+}
+
+/// What [`crate::model::Project::unread`] calls an activity's expected finish,
+/// suspend and resume dates, in that order.
+pub(crate) const UNREAD_DATES: [&str; 3] =
+    ["expected finish dates", "suspend dates", "resume dates"];
 
 /// Translate a PMXML activity type name to the XER code used throughout
 /// this module. Ported from `ActivityTypeHelper`, which also takes "0" for

@@ -30,7 +30,8 @@ vs auto scheduling, critical path and slack), task dependencies with lag,
 resources, resource assignments, baselines 0 through 10, calendar working
 time including exceptions, deadlines and inactive tasks (MPP14), and MPP14
 task custom fields. For P6 also Activity ID and type, secondary constraint,
-"must finish by" and how out-of-sequence progress is scheduled.
+"must finish by", how out-of-sequence progress is scheduled, how lag is
+measured, and external dates.
 
 `properties.baseline_source` says what baseline 0 is: `Baseline`, saved in
 a Microsoft Project file; `BaselineProject`, the project's current baseline
@@ -58,8 +59,20 @@ activity on a calendar with other hours has its own `minutes_per_day`,
 every calendar use the same hours. A PMXML file says so, and the three are
 then empty; an XER file does not say.
 
+Two P6 schedule options say how lag is measured. `properties.lag_calendar`
+is the calendar it runs on: `Predecessor`, `Successor`, `ProjectDefault` or
+`TwentyFourHour`. `properties.start_to_start_lag_from` is what the lag of a
+start-to-start link counts from when the predecessor started out of sequence:
+`ActualStart` or `EarlyStart`. Either is `null` when the file does not say,
+and `Unknown` when it has a value this crate does not know. Oracle's help
+gives the successor's calendar as the one P6 uses when none was chosen.
+
+A P6 activity's `external_early_start` and `external_late_finish` are what is
+left of its links to a project that was not imported with it.
+
 What a file has and this crate does not read is counted in `unread`, where
-it can be, for example `{"what": "user field values", "count": 12}`.
+it can be, for example `{"what": "user field values", "count": 12}`. P6
+expected finish, suspend and resume dates are also only counted.
 Show a warning for "calendars that could not be read" (XER): those calendars
 lack working times or exceptions, so durations worked out from them can be
 wrong.

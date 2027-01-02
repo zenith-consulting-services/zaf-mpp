@@ -184,6 +184,11 @@ fn parse_project(data: &mut P6Data, project: Node) {
     // The lag calendar is also a project attribute. The schedule options
     // win when present, ported from XmlProjectReader.
     let options = child(project, "ScheduleOptions");
+    let option = |name| {
+        options
+            .and_then(|o| child_str(o, name))
+            .or_else(|| child_str(project, name))
+    };
 
     data.projects.push(P6Project {
         proj_id,
@@ -198,10 +203,7 @@ fn parse_project(data: &mut P6Data, project: Node) {
         scd_end_date: child_datetime(project, "ScheduledFinishDate"),
         plan_end_date: child_datetime(project, "MustFinishByDate"),
         // Newer files have this on the project as well as in its options.
-        progress_mode: options
-            .and_then(|o| child_str(o, "OutOfSequenceScheduleType"))
-            .or_else(|| child_str(project, "OutOfSequenceScheduleType"))
-            .and_then(progress_mode_from_xml),
+        progress_mode: option("OutOfSequenceScheduleType").and_then(progress_mode_from_xml),
         baseline_id: child_i32(project, "CurrentBaselineProjectObjectId"),
         critical_drtn_hr_cnt: child_f64(project, "CriticalActivityFloatLimit"),
         critical_path_type_is_longest_path: child_str(project, "CriticalActivityPathType")
@@ -209,10 +211,12 @@ fn parse_project(data: &mut P6Data, project: Node) {
         total_float_type: TotalFloatType::from_xml(
             options.and_then(|o| child_str(o, "ComputeTotalFloatType")),
         ),
-        lag_calendar: LagCalendar::from_xml(child_str(
-            options.unwrap_or(project),
-            "RelationshipLagCalendar",
-        )),
+        lag_calendar: option("RelationshipLagCalendar").map(lag_calendar_from_xml),
+        // In MPXJ, schedule options without this hide the project's own.
+        float_lag_calendar: child_str(options.unwrap_or(project), "RelationshipLagCalendar")
+            .map(lag_calendar_from_xml),
+        start_to_start_lag_from: option("StartToStartLagCalculationType")
+            .map(start_to_start_lag_from),
         clndr_id: child_i32(project, "ActivityDefaultCalendarObjectId"),
         wbs_code_separator: child_string(project, "WBSCodeSeparator"),
         guid: parse_guid(child_str(project, "GUID")),
@@ -242,6 +246,11 @@ fn parse_project(data: &mut P6Data, project: Node) {
         let Some(task_id) = child_i32(activity, "ObjectId") else {
             continue;
         };
+        let dates = ["ExpectedFinishDate", "SuspendDate", "ResumeDate"];
+        for (what, name) in UNREAD_DATES.into_iter().zip(dates) {
+            let count = usize::from(child_str(activity, name).is_some());
+            data.unread.add(what, count);
+        }
         data.activities.push(P6Activity {
             task_id,
             proj_id: child_i32(activity, "ProjectObjectId").or(proj_id),
@@ -286,6 +295,8 @@ fn parse_project(data: &mut P6Data, project: Node) {
             start_date: child_datetime(activity, "StartDate"),
             finish_date: child_datetime(activity, "FinishDate"),
             expect_end_date: child_datetime(activity, "ExpectedFinishDate"),
+            external_early_start_date: child_datetime(activity, "ExternalEarlyStartDate"),
+            external_late_end_date: child_datetime(activity, "ExternalLateFinishDate"),
             cstr_type: constraint_type_from_xer(
                 child_str(activity, "PrimaryConstraintType").and_then(constraint_type_from_xml),
             ),

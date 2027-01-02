@@ -6,6 +6,7 @@ description = "Pure-Rust, read-only parser for project schedule files: Microsoft
 license = "LGPL-2.1-or-later"
 repository = "https://github.com/zenith-consulting-services/zaf-mpp"
 readme = "README.md"
+exclude = ["/examples", "/scripts/check-examples.sh"]
 
 [lib]
 name = "zaf_mpp"

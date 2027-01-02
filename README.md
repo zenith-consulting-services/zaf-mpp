@@ -189,6 +189,19 @@ zaf_mpp_stream_close(stream);
 - **Threads.** Different streams can be used at the same time. One stream can
   be used by one thread at a time, not always the same one.
 
+Small complete programs, which all print the project's name, its first tasks
+and how many there are:
+
+| Language | Example | Uses |
+|---|---|---|
+| Rust | [`examples/rust`](examples/rust/main.rs) | The crate itself: no JSON and no batches |
+| C | [`examples/c`](examples/c/schedule.c) | C99 |
+| C++ | [`examples/cpp`](examples/cpp/schedule.cpp) | C++17, with a class that frees everything |
+| C# | [`examples/csharp`](examples/csharp/Program.cs) | .NET 8, `SafeHandle`, System.Text.Json |
+| Java | [`examples/java`](examples/java/Schedule.java) | Java 22, Foreign Function and Memory API |
+| TypeScript | [`examples/typescript`](examples/typescript/zaf-mpp.ts) | `zaf_mpp.wasm`, in a browser or Node 22.18 |
+| Python | [`examples/python`](examples/python/schedule.py) | Python 3.8, `ctypes` |
+
 **Flags.** With 0 the batches together have every field that the single call
 gives, and every item has all of its fields. With `ZAF_MPP_OMIT_EMPTY` (1) a
 field of an object is left out if its value is `null` or `[]`, which makes the
@@ -288,6 +301,10 @@ cargo test                   # corpus tests skip cleanly without it
 cargo bench --bench read     # warm parse time per input file (divan)
 scripts/build-wasm.sh && node scripts/wasm-smoke.mjs   # zaf_mpp.wasm build and smoke test
 ```
+
+Before a release that changes the C interface, run
+`scripts/check-examples.sh`: it builds and runs every example whose tools are
+installed, and compares what they print.
 
 `tests/corpus_snapshot.rs` serialises the full parsed output for every
 corpus file and compares it with `tests/snapshots/corpus_digests.txt`, so
